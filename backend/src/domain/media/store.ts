@@ -299,6 +299,27 @@ export async function deleteMediaAsset(
 }
 
 /**
+ * Deactivates a media asset by storage path. Used when the object is missing in
+ * Silo so the next carousel selection does not pick it again.
+ */
+export async function deactivateMediaAssetByStoragePath(
+  storagePath: string,
+  poolInstance?: Pool
+): Promise<void> {
+  const p = poolInstance || getPool();
+  const normalized = storagePath.startsWith("media/")
+    ? storagePath
+    : path.posix.join("media", storagePath);
+
+  await p.query(
+    `UPDATE media_assets
+     SET active = false, updated_at = NOW()
+     WHERE storage_path = $1 OR storage_path = $2`,
+    [storagePath, normalized]
+  );
+}
+
+/**
  * Returns the effective usageDays window, defaulting to 7 or the USAGE_DAYS environment variable.
  */
 export function getUsageDays(override?: number): number {

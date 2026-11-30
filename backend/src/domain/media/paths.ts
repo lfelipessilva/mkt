@@ -63,7 +63,8 @@ export function parseSiloMediaKey(key: string): {
       scope: "listo",
       category: "listo",
       filename,
-      storage_path: path.posix.join("media", "listo", filename),
+      // Keep the real Silo key: storage_path is also used to download the object.
+      storage_path: path.posix.join("media", clean),
     };
   }
 
@@ -81,7 +82,9 @@ export function parseSiloMediaKey(key: string): {
     scope: scope as ContentScope,
     category,
     filename,
-    storage_path: path.posix.join("media", scope, category, filename),
+    // Keep the real Silo key (including legacy folders like capas/aleatorias):
+    // storage_path is also used as the object key when downloading.
+    storage_path: path.posix.join("media", clean),
   };
 }
 

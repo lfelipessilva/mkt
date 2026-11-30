@@ -16,7 +16,11 @@ import {
   getOutputDir,
   safeResolveMediaPath,
 } from "../media/paths.js";
-import { recordMediaUsage, upsertMediaAsset } from "../media/store.js";
+import {
+  recordMediaUsage,
+  upsertMediaAsset,
+  deactivateMediaAssetByStoragePath,
+} from "../media/store.js";
 import { selectCarouselForAccount } from "../../pipeline/select.js";
 import {
   generateCarouselCopy,
@@ -215,7 +219,25 @@ export async function generateOneCarousel(
           });
           continue;
         } else if (isSiloEnabled()) {
-          buffer = await downloadMediaFromSilo(slide.path);
+          try {
+            buffer = await downloadMediaFromSilo(slide.path);
+          } catch (err: any) {
+            const missing =
+              err?.name === "NoSuchKey" ||
+              err?.Code === "NoSuchKey" ||
+              err?.$metadata?.httpStatusCode === 404;
+            if (!missing) throw err;
+
+            // The DB references an object that no longer exists in Silo
+            // (e.g. a removed/renamed file). Disable it so the next attempt
+            // can pick another asset instead of failing forever.
+            await deactivateMediaAssetByStoragePath(slide.path, p).catch(() => {});
+            throw new AppError(
+              `Mídia '${slide.filename}' não existe no Silo (${slide.path}); asset desativado para nova seleção`,
+              500,
+              "media_not_found"
+            );
+          }
         } else {
           throw new AppError(
             `Cannot render slide ${slide.numero}: media '${slide.path}' not found on disk and Silo is not enabled`,

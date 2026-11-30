@@ -57,7 +57,13 @@ describe("media directory layout & paths", () => {
         scope: "shared",
         category: "random",
         filename: "old.jpg",
-        storage_path: "media/shared/random/old.jpg",
+        storage_path: "media/shared/aleatorias/old.jpg",
+      });
+      assert.deepEqual(parseSiloMediaKey("single_woman/capas/legacy.jpg"), {
+        scope: "single_woman",
+        category: "cover",
+        filename: "legacy.jpg",
+        storage_path: "media/single_woman/capas/legacy.jpg",
       });
       assert.deepEqual(parseSiloMediaKey("listo/brand.png"), {
         scope: "listo",
