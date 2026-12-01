@@ -223,6 +223,18 @@ export interface MediaAsset {
   updated_at?: string;
 }
 
+export interface UploadMediaOptions {
+  compress?: boolean;
+  autoName?: boolean;
+}
+
+export interface UploadMediaResult extends MediaAsset {
+  original_byte_size?: number;
+  compressed?: boolean;
+  ai_named?: boolean;
+  ai_error?: string | null;
+}
+
 export interface CarouselSlide {
   id: string;
   run_id: string;

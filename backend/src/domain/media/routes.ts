@@ -19,7 +19,16 @@ import {
   upsertMediaAsset,
   deleteMediaAsset,
   extractImageDimensions,
+  uniqueMediaFilename,
 } from "./store.js";
+import {
+  minifyImageForUpload,
+  prepareImageForNaming,
+} from "./process.js";
+import {
+  generateImageName,
+  fallbackImageSlug,
+} from "../../pipeline/imageNaming.js";
 import {
   GetMediaQuerySchema,
   DeleteMediaSchema,
@@ -90,21 +99,35 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
       throw new AppError("Content-Type must be multipart/form-data", 400, "bad_request");
     }
 
+    const query = request.query as {
+      scope?: string;
+      category?: string;
+      compress?: string;
+      auto_name?: string;
+    };
     const parts = request.parts();
     let fileBuffer: Buffer | null = null;
+    let fileMimeType = "";
     let originalFilename = "";
-    let scopeStr: string | undefined = (request.query as { scope?: string })?.scope;
-    let categoryStr: string | undefined = (request.query as { category?: string })?.category;
+    let scopeStr: string | undefined = query.scope;
+    let categoryStr: string | undefined = query.category;
+    let compress = query.compress === "true" || query.compress === "1";
+    let autoName = query.auto_name === "true" || query.auto_name === "1";
 
     for await (const part of parts) {
       if (part.type === "file") {
         originalFilename = part.filename;
+        fileMimeType = part.mimetype || "";
         fileBuffer = await part.toBuffer();
       } else {
         if (part.fieldname === "scope") {
           scopeStr = part.value as string;
         } else if (part.fieldname === "category") {
           categoryStr = part.value as string;
+        } else if (part.fieldname === "compress") {
+          compress = String(part.value) === "true" || String(part.value) === "1";
+        } else if (part.fieldname === "auto_name") {
+          autoName = String(part.value) === "true" || String(part.value) === "1";
         }
       }
     }
@@ -150,29 +173,83 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const sanitizedFilename = path.basename(originalFilename);
+    const originalExt = path.extname(sanitizedFilename).toLowerCase();
+    if (![".jpg", ".jpeg", ".png", ".webp"].includes(originalExt)) {
+      throw new AppError(
+        `Formato de arquivo não suportado: '${originalExt || "desconhecido"}'. Use JPG, PNG ou WebP.`,
+        400,
+        "validation_error"
+      );
+    }
+
+    const originalByteSize = fileBuffer.length;
+    let finalBuffer = fileBuffer;
+    let finalExt = originalExt;
+    let finalContentType =
+      fileMimeType.startsWith("image/")
+        ? fileMimeType
+        : contentTypeForPath(sanitizedFilename);
+
+    if (compress) {
+      finalBuffer = await minifyImageForUpload(fileBuffer);
+      finalExt = ".jpg";
+      finalContentType = "image/jpeg";
+    }
+
+    const fallbackBase = fallbackImageSlug(sanitizedFilename);
+    let baseName = fallbackBase;
+    let aiNamed = false;
+    let aiError: string | undefined;
+
+    if (autoName) {
+      const namingInput = await prepareImageForNaming(finalBuffer);
+      const generated = await generateImageName({
+        buffer: namingInput.buffer,
+        mimeType: namingInput.contentType,
+        scope,
+        category,
+        originalFilename: sanitizedFilename,
+      });
+      baseName = generated.slug;
+      aiNamed = generated.usedAI;
+      aiError = generated.error;
+    }
+
+    const filename = await uniqueMediaFilename(
+      scope,
+      category,
+      baseName,
+      finalExt
+    );
     const storagePath = scope === "listo"
-      ? path.posix.join("media", "listo", sanitizedFilename)
-      : path.posix.join("media", scope, category, sanitizedFilename);
+      ? path.posix.join("media", "listo", filename)
+      : path.posix.join("media", scope, category, filename);
 
     // Upload directly to Silo
-    await uploadMediaToSilo(storagePath, fileBuffer, contentTypeForPath(sanitizedFilename));
+    await uploadMediaToSilo(storagePath, finalBuffer, finalContentType);
 
     // Parse image dimensions
-    const dims = extractImageDimensions(fileBuffer);
+    const dims = extractImageDimensions(finalBuffer);
 
     // Upsert into DB
     const asset = await upsertMediaAsset({
       scope,
       category,
       storage_path: storagePath,
-      filename: sanitizedFilename,
-      byte_size: fileBuffer.length,
+      filename,
+      byte_size: finalBuffer.length,
       width: dims.width,
       height: dims.height,
       active: true,
     });
 
-    return reply.code(201).send(asset);
+    return reply.code(201).send({
+      ...asset,
+      original_byte_size: originalByteSize,
+      compressed: compress,
+      ai_named: aiNamed,
+      ...(aiError ? { ai_error: aiError } : {}),
+    });
   });
 
   // DELETE /api/v1/media

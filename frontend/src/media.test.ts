@@ -137,6 +137,48 @@ describe("Media library configuration & API", () => {
       assert.equal(result.filename, "new.png");
     });
 
+    it("uploadMedia sends compression and AI naming flags as form fields", async () => {
+      let requestedBody: any;
+
+      globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requestedBody = init?.body;
+        return new Response(
+          JSON.stringify({
+            id: "media_processed",
+            scope: "single_man",
+            category: "cover",
+            storage_path: "media/single_man/cover/homem_selfie.jpg",
+            filename: "homem_selfie.jpg",
+            byte_size: 400,
+            original_byte_size: 1600,
+            compressed: true,
+            ai_named: true,
+            width: 1080,
+            height: 1620,
+            active: true,
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } }
+        );
+      };
+
+      const fakeFile = new File(["test-image-content"], "foto.jpg", {
+        type: "image/jpeg",
+      });
+
+      const result = await uploadMedia(fakeFile, "single_man", "cover", {
+        compress: true,
+        autoName: true,
+      });
+
+      assert.ok(requestedBody instanceof FormData);
+      assert.equal(requestedBody.get("compress"), "true");
+      assert.equal(requestedBody.get("auto_name"), "true");
+      assert.equal(result.filename, "homem_selfie.jpg");
+      assert.equal(result.compressed, true);
+      assert.equal(result.ai_named, true);
+      assert.equal(result.original_byte_size, 1600);
+    });
+
     it("deleteMedia calls DELETE /api/v1/media with storage_path", async () => {
       let requestedUrl = "";
       let requestedMethod = "";

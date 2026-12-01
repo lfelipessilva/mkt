@@ -11,6 +11,8 @@ import type {
   MediaScope,
   MediaAsset,
   MediaCategory,
+  UploadMediaOptions,
+  UploadMediaResult,
   GenerateCarouselsInput,
   GenerationJobProgress,
   CarouselRun,
@@ -249,14 +251,17 @@ export async function getMedia(
 export async function uploadMedia(
   file: File | Blob,
   scope: MediaScope | ContentScope,
-  category: MediaCategory
-): Promise<MediaAsset> {
+  category: MediaCategory,
+  options: UploadMediaOptions = {}
+): Promise<UploadMediaResult> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("scope", scope);
   formData.append("category", category);
+  if (options.compress) formData.append("compress", "true");
+  if (options.autoName) formData.append("auto_name", "true");
 
-  return apiFetch<MediaAsset>("/media/upload", {
+  return apiFetch<UploadMediaResult>("/media/upload", {
     method: "POST",
     body: formData,
   });

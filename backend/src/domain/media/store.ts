@@ -233,6 +233,38 @@ export async function getMediaAssetByStoragePath(
 }
 
 /**
+ * Returns a filename that does not collide with an existing storage path.
+ * Used by uploads so AI-generated names never overwrite previous media.
+ */
+export async function uniqueMediaFilename(
+  scope: ContentScope,
+  category: MediaCategory,
+  base: string,
+  ext: string,
+  poolInstance?: Pool
+): Promise<string> {
+  const p = poolInstance || getPool();
+  const safeBase = (base || "imagem").replace(/[^a-zA-Z0-9_.-]+/g, "_");
+  const safeExt = (ext || ".jpg").startsWith(".") ? ext : `.${ext}`;
+
+  for (let suffix = 1; suffix < 1000; suffix++) {
+    const filename =
+      suffix === 1 ? `${safeBase}${safeExt}` : `${safeBase}_${suffix}${safeExt}`;
+    const storagePath =
+      scope === "listo"
+        ? path.posix.join("media", "listo", filename)
+        : path.posix.join("media", scope, category, filename);
+    const existing = await p.query(
+      "SELECT 1 FROM media_assets WHERE storage_path = $1 LIMIT 1",
+      [storagePath]
+    );
+    if (existing.rows.length === 0) return filename;
+  }
+
+  return `${safeBase}_${Date.now()}${safeExt}`;
+}
+
+/**
  * Upserts a media asset into Postgres.
  */
 export async function upsertMediaAsset(

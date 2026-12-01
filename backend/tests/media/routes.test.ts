@@ -1,5 +1,6 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import pg from "pg";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { runMigrations } from "../../src/shared/db/migrate.js";
@@ -259,6 +260,89 @@ describe("media assets routes, store & traversal security", { timeout: 60000 }, 
       // Verify file exists in Silo
       const siloBuf = await downloadMediaFromSilo(asset.storage_path);
       assert.equal(siloBuf.toString(), "uploaded-test-image-content");
+    });
+
+    it("minifies images with compress=true and reports the original size", async () => {
+      const source = await sharp({
+        create: {
+          width: 2000,
+          height: 3000,
+          channels: 3,
+          background: { r: 120, g: 60, b: 30 },
+        },
+      })
+        .jpeg()
+        .toBuffer();
+
+      const form = new FormData();
+      form.append("scope", "single_man");
+      form.append("category", "cover");
+      form.append(
+        "file",
+        new Blob([source], { type: "image/jpeg" }),
+        "foto_grande.jpg"
+      );
+
+      const resObj = new Response(form);
+      const payload = Buffer.from(await resObj.arrayBuffer());
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/media/upload?compress=true",
+        headers: {
+          ...authHeaders,
+          "content-type": resObj.headers.get("content-type")!,
+        },
+        payload,
+      });
+
+      assert.equal(res.statusCode, 201);
+      const asset = res.json();
+      assert.equal(asset.filename, "foto_grande.jpg");
+      assert.equal(asset.compressed, true);
+      assert.equal(asset.original_byte_size, source.length);
+      assert.equal(asset.width, 1080);
+      assert.equal(asset.height, 1620);
+      assert.ok(asset.byte_size > 0);
+      assert.equal(asset.storage_path, "media/single_man/cover/foto_grande.jpg");
+
+      const stored = await downloadMediaFromSilo(asset.storage_path);
+      const metadata = await sharp(stored).metadata();
+      assert.equal(metadata.format, "jpeg");
+      assert.equal(metadata.width, 1080);
+    });
+
+    it("adds a numeric suffix instead of overwriting an existing filename", async () => {
+      const send = async () => {
+        const form = new FormData();
+        form.append("scope", "single_woman");
+        form.append("category", "cover");
+        form.append(
+          "file",
+          new Blob(["same-content"], { type: "image/jpeg" }),
+          "mesma_foto.jpg"
+        );
+        const resObj = new Response(form);
+        const payload = Buffer.from(await resObj.arrayBuffer());
+        return app.inject({
+          method: "POST",
+          url: "/api/v1/media/upload",
+          headers: {
+            ...authHeaders,
+            "content-type": resObj.headers.get("content-type")!,
+          },
+          payload,
+        });
+      };
+
+      const first = await send();
+      const second = await send();
+
+      assert.equal(first.statusCode, 201);
+      assert.equal(second.statusCode, 201);
+      assert.equal(first.json().filename, "mesma_foto.jpg");
+      assert.equal(second.json().filename, "mesma_foto_2.jpg");
+      assert.notEqual(first.json().storage_path, second.json().storage_path);
     });
 
     it("rejects invalid scope or category with 400", async () => {

@@ -11,10 +11,11 @@ import {
 } from "../../types";
 import { getMedia, uploadMedia, deleteMedia } from "../../api";
 import { AuthImage } from "../../components/AuthImage";
-import { FolderArchive, Trash2, UploadCloud } from "lucide-react";
+import { FolderArchive, Sparkles, Trash2, UploadCloud, X } from "lucide-react";
 import {
   Button,
   Card,
+  CheckboxField,
   EmptyState,
   InlineAlert,
   LoadingState,
@@ -28,6 +29,18 @@ const CATEGORY_LABELS: Record<MediaCategory, string> = {
   random: "Random (Slides 2-5)",
   listo: "Listo Brand (Final)",
 };
+
+interface FilePreview {
+  name: string;
+  size: number;
+  url: string;
+}
+
+interface Feedback {
+  tone: "success" | "error" | "warning";
+  message: string;
+  details?: string[];
+}
 
 function formatBytes(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -66,13 +79,17 @@ export function MediaPage(): React.JSX.Element {
   const [uploading, setUploading] = useState(false);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [fileInputKey, setFileInputKey] = useState<number>(0);
-
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [filePreviews, setFilePreviews] = useState<FilePreview[]>([]);
+  const [compress, setCompress] = useState(true);
+  const [autoName, setAutoName] = useState(true);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    filename: string;
   } | null>(null);
+
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   const loadMedia = useCallback(async () => {
     setLoading(true);
@@ -85,7 +102,7 @@ export function MediaPage(): React.JSX.Element {
       setAssets(data);
     } catch (err) {
       setFeedback({
-        type: "error",
+        tone: "error",
         message:
           err instanceof Error
             ? err.message
@@ -100,39 +117,115 @@ export function MediaPage(): React.JSX.Element {
     void loadMedia();
   }, [loadMedia]);
 
+  // Create and revoke object URLs for the local previews.
+  useEffect(() => {
+    const previews = selectedFiles.map((file) => ({
+      name: file.name,
+      size: file.size,
+      url: URL.createObjectURL(file),
+    }));
+    setFilePreviews(previews);
+    return () => {
+      for (const preview of previews) {
+        URL.revokeObjectURL(preview.url);
+      }
+    };
+  }, [selectedFiles]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0]);
+    const picked = Array.from(e.target.files ?? []);
+    if (picked.length > 0) {
+      setSelectedFiles((prev) => [...prev, ...picked]);
     }
+    // Allows selecting the same files again after removing them.
+    e.target.value = "";
+  };
+
+  const removeSelectedFile = (index: number) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const clearSelectedFiles = () => {
+    setSelectedFiles([]);
   };
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) return;
+    if (selectedFiles.length === 0) return;
+
+    const filesToUpload = [...selectedFiles];
+    const failedFiles: File[] = [];
+    const errors: string[] = [];
+    let successCount = 0;
+    let aiNamedCount = 0;
+    let originalBytes = 0;
+    let uploadedBytes = 0;
 
     setUploading(true);
     setFeedback(null);
-    try {
-      const uploaded = await uploadMedia(selectedFile, activeScope, activeCategory);
-      setAssets((prev) => [
-        uploaded,
-        ...prev.filter((a) => a.storage_path !== uploaded.storage_path),
-      ]);
-      setSelectedFile(null);
-      setFileInputKey((k) => k + 1);
-      setFeedback({
-        type: "success",
-        message: `Arquivo "${uploaded.filename}" enviado com sucesso!`,
+
+    for (let i = 0; i < filesToUpload.length; i++) {
+      const file = filesToUpload[i];
+      setUploadProgress({
+        current: i + 1,
+        total: filesToUpload.length,
+        filename: file.name,
       });
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message:
-          err instanceof Error ? err.message : "Erro ao fazer upload da imagem",
-      });
-    } finally {
-      setUploading(false);
+      originalBytes += file.size;
+
+      try {
+        const uploaded = await uploadMedia(file, activeScope, activeCategory, {
+          compress,
+          autoName,
+        });
+        successCount++;
+        uploadedBytes += uploaded.byte_size ?? 0;
+        if (uploaded.ai_named) aiNamedCount++;
+        setAssets((prev) => [
+          uploaded,
+          ...prev.filter((a) => a.storage_path !== uploaded.storage_path),
+        ]);
+      } catch (err) {
+        failedFiles.push(file);
+        errors.push(
+          `${file.name}: ${
+            err instanceof Error ? err.message : "erro desconhecido"
+          }`
+        );
+      }
     }
+
+    setUploading(false);
+    setUploadProgress(null);
+    setSelectedFiles(failedFiles);
+
+    if (successCount === 0) {
+      setFeedback({
+        tone: "error",
+        message: `Nenhuma imagem foi enviada. ${failedFiles.length} arquivo(s) com erro.`,
+        details: errors.slice(0, 6),
+      });
+      return;
+    }
+
+    const savings =
+      compress && originalBytes > uploadedBytes
+        ? ` Economia: ${formatBytes(originalBytes)} → ${formatBytes(uploadedBytes)}.`
+        : "";
+    const aiNote =
+      autoName && aiNamedCount > 0
+        ? ` ${aiNamedCount} nomeada(s) pela IA.`
+        : "";
+    const failureNote =
+      failedFiles.length > 0
+        ? ` ${failedFiles.length} falhou(aram) e continua(m) na fila.`
+        : "";
+
+    setFeedback({
+      tone: failedFiles.length > 0 ? "warning" : "success",
+      message: `${successCount} imagem(ns) enviada(s)${compress ? " e minificada(s)" : ""}.${aiNote}${savings}${failureNote}`,
+      details: errors.slice(0, 6),
+    });
   };
 
   const handleDelete = async (asset: MediaAsset) => {
@@ -149,12 +242,12 @@ export function MediaPage(): React.JSX.Element {
         prev.filter((a) => a.storage_path !== asset.storage_path)
       );
       setFeedback({
-        type: "success",
+        tone: "success",
         message: `Arquivo "${asset.filename}" excluído com sucesso!`,
       });
     } catch (err) {
       setFeedback({
-        type: "error",
+        tone: "error",
         message:
           err instanceof Error ? err.message : "Erro ao excluir arquivo de mídia",
       });
@@ -162,6 +255,11 @@ export function MediaPage(): React.JSX.Element {
       setDeletingPath(null);
     }
   };
+
+  const selectedBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  const progressPercent = uploadProgress
+    ? Math.round((uploadProgress.current / uploadProgress.total) * 100)
+    : 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -173,10 +271,19 @@ export function MediaPage(): React.JSX.Element {
 
       {feedback && (
         <InlineAlert
-          tone={feedback.type === "success" ? "success" : "error"}
+          tone={feedback.tone}
           onClose={() => setFeedback(null)}
         >
-          {feedback.message}
+          <div>
+            <p>{feedback.message}</p>
+            {feedback.details && feedback.details.length > 0 && (
+              <ul className="mt-1 list-disc pl-4 text-xs font-normal">
+                {feedback.details.map((detail, index) => (
+                  <li key={`${detail}-${index}`}>{detail}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         </InlineAlert>
       )}
 
@@ -209,40 +316,127 @@ export function MediaPage(): React.JSX.Element {
       </div>
 
       <Card className="border-dashed p-4">
-        <form
-          onSubmit={handleUpload}
-          className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center"
-        >
-          <div className="min-w-0 flex-1">
+        <form onSubmit={handleUpload} className="flex flex-col gap-4">
+          <div className="min-w-0">
             <label
               htmlFor="media-file-input"
-              className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-600 transition-colors hover:border-blue-400 hover:bg-blue-50/50 hover:text-slate-900"
+              className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-600 transition-colors hover:border-blue-400 hover:bg-blue-50/50 hover:text-slate-900"
             >
               <UploadCloud className="h-4 w-4 flex-none text-blue-600" />
               <span className="truncate">
-                {selectedFile
-                  ? selectedFile.name
-                  : "Selecionar imagem do computador (JPG, PNG, WebP)"}
+                {selectedFiles.length > 0
+                  ? `${selectedFiles.length} imagem(ns) selecionada(s) — ${formatBytes(selectedBytes)}`
+                  : "Selecionar várias imagens do computador (JPG, PNG, WebP)"}
               </span>
             </label>
             <input
-              key={fileInputKey}
               id="media-file-input"
               type="file"
+              multiple
               accept="image/jpeg,image/png,image/webp"
               onChange={handleFileChange}
               className="hidden"
             />
           </div>
 
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!selectedFile || uploading}
-            isLoading={uploading}
-          >
-            {uploading ? "Enviando arquivo..." : "Fazer Upload"}
-          </Button>
+          {filePreviews.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                {filePreviews.map((preview, index) => (
+                  <div
+                    key={`${preview.url}-${index}`}
+                    className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                  >
+                    <img
+                      src={preview.url}
+                      alt={preview.name}
+                      className="aspect-[4/5] w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeSelectedFile(index)}
+                      className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/70 text-white transition-colors hover:bg-red-600"
+                      title="Remover da fila"
+                      aria-label={`Remover ${preview.name}`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                    <div className="p-2">
+                      <p
+                        className="truncate text-[11px] font-medium text-slate-700"
+                        title={preview.name}
+                      >
+                        {preview.name}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {formatBytes(preview.size)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearSelectedFiles}
+                  disabled={uploading}
+                >
+                  Limpar seleção
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-start sm:gap-8">
+            <CheckboxField
+              label="Minificar antes de enviar"
+              description="Redimensiona para até 1080×1920 e converte para JPEG otimizado."
+              checked={compress}
+              disabled={uploading}
+              onChange={(e) => setCompress(e.target.checked)}
+            />
+            <CheckboxField
+              label="Nomear com IA"
+              description="Usa Gemini Vision para gerar um nome descritivo em português."
+              checked={autoName}
+              disabled={uploading}
+              onChange={(e) => setAutoName(e.target.checked)}
+            />
+          </div>
+
+          {uploadProgress && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+                  Enviando {uploadProgress.current}/{uploadProgress.total}:{" "}
+                  {uploadProgress.filename}
+                </span>
+                <span>{progressPercent}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className="h-full rounded-full bg-blue-600 transition-all"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={selectedFiles.length === 0 || uploading}
+              isLoading={uploading}
+            >
+              {uploading
+                ? "Enviando..."
+                : `Enviar ${selectedFiles.length || ""} imagem(ns)`}
+            </Button>
+          </div>
         </form>
       </Card>
 
