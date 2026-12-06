@@ -1,5 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { runMigrations } from "../../src/shared/db/migrate.js";
@@ -12,11 +15,17 @@ import { createCarouselRun } from "../../src/domain/runs/store.js";
 import {
   intrigaSeedKey,
   loadBaitUsageForAccount,
-  loadIntrigaSeeds,
   selectCarouselForAccount,
 } from "../../src/pipeline/select.js";
 
 const { Pool } = pg;
+const here = path.dirname(fileURLToPath(import.meta.url));
+const library = JSON.parse(
+  fs.readFileSync(path.resolve(here, "../../../config/intriga.json"), "utf8")
+) as Record<string, string[]>;
+const intrigueBaits = Object.entries(library).flatMap(([family, seeds]) =>
+  seeds.map((body) => ({ body, family }))
+);
 
 describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, () => {
   let container: StartedPostgreSqlContainer | null = null;
@@ -50,7 +59,7 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
       [{ title: "Título base", sort_order: 1, active: true }],
       pool
     );
-    await replaceBaitsForScope("shared", [], pool);
+    await replaceBaitsForScope("shared", intrigueBaits, pool);
 
     await upsertMediaAsset(
       {
@@ -136,9 +145,7 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
     assert.ok(selection.baitFamily);
     assert.notEqual(selection.baitFamily, "tempo");
     assert.ok(selection.baitSeed);
-    assert.ok(
-      loadIntrigaSeeds()![selection.baitFamily!]!.includes(selection.baitSeed!)
-    );
+    assert.ok(library[selection.baitFamily!]!.includes(selection.baitSeed!));
   });
 
   it("post N+1 não repete o gatilho de mistério usado no post N", async () => {

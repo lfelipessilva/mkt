@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join } from "node:path";
 import type { Pool } from "pg";
 import { getPool } from "../shared/db/client.js";
 import { AppError } from "../shared/errors.js";
@@ -19,79 +18,24 @@ import {
 } from "../domain/media/store.js";
 import type { Archetype } from "../domain/archetypes/schemas.js";
 import type { Bait } from "../domain/baits/schemas.js";
+import {
+  INTRIGA_FAMILIES,
+  PRIMARY_INTRIGA_FAMILIES,
+  type IntrigaFamily,
+  type IntrigaSeeds,
+} from "../domain/baits/families.js";
 
 export { getUsageDays, recordMediaUsage, recentlyUsedFilenames };
+export {
+  INTRIGA_FAMILIES,
+  PRIMARY_INTRIGA_FAMILIES,
+  SECONDARY_INTRIGA_FAMILIES,
+  type IntrigaFamily,
+  type IntrigaSeeds,
+} from "../domain/baits/families.js";
 
 const IMAGE_RE = /\.(jpe?g|png|webp)$/i;
-
-/**
- * Famílias do bait de intriga gerado pelo modelo a partir do tema_visual.
- * As primárias funcionam sobre qualquer foto; as secundárias só entram quando
- * a cena sustenta (armário, varanda, cozinha etc.).
- */
-export const PRIMARY_INTRIGA_FAMILIES = [
-  "tempo",
-  "contradicao",
-  "quem_mora",
-  "inversao",
-  "perda",
-] as const;
-
-export const SECONDARY_INTRIGA_FAMILIES = [
-  "valor",
-  "quantidade",
-  "proibicao",
-] as const;
-
-export const INTRIGA_FAMILIES = [
-  ...PRIMARY_INTRIGA_FAMILIES,
-  ...SECONDARY_INTRIGA_FAMILIES,
-] as const;
-
-export type IntrigaFamily = (typeof INTRIGA_FAMILIES)[number];
-
 const INTRIGA_PREFIX = "intriga:";
-const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
-
-export type IntrigaSeeds = Partial<Record<IntrigaFamily, string[]>>;
-
-/**
- * Biblioteca curada de sementes de intriga. Lida do mesmo `config/` usado pelo
- * seed de `baits.json` (`CONFIG_DIR` ou `config/` na raiz do repo).
- *
- * Arquivo ausente, inválido ou vazio devolve `null`: o seletor cai para a
- * geração livre e nada quebra.
- */
-export function loadIntrigaSeeds(configDir?: string): IntrigaSeeds | null {
-  const dir = configDir || process.env.CONFIG_DIR || resolve(MODULE_DIR, "../../../config");
-  const file = join(dir, "intriga.json");
-  if (!existsSync(file)) return null;
-
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-
-    const seeds: IntrigaSeeds = {};
-    for (const family of INTRIGA_FAMILIES) {
-      const list = (raw as Record<string, unknown>)[family];
-      if (!Array.isArray(list)) continue;
-
-      const valid = [
-        ...new Set(
-          list
-            .filter((item): item is string => typeof item === "string")
-            .map((item) => item.trim())
-            .filter(Boolean)
-        ),
-      ];
-      if (valid.length > 0) seeds[family] = valid;
-    }
-
-    return Object.keys(seeds).length > 0 ? seeds : null;
-  } catch {
-    return null;
-  }
-}
 
 export function intrigaSeedKey(family: IntrigaFamily, seed: string): string {
   const hash = createHash("sha1")
@@ -162,7 +106,7 @@ export interface CarouselSelection {
   baitTrigger: string | null;
   /** Bait de intriga gerado pelo modelo, quando não há mistério neste post. */
   baitFamily: IntrigaFamily | null;
-  /** Semente curada da família, quando `config/intriga.json` está disponível. */
+  /** Semente curada da família, quando há sementes dela no banco. */
   baitSeed: string | null;
   /** Família usada no post anterior da conta, para o prompt não repetir. */
   lastBaitFamily: IntrigaFamily | null;
@@ -176,7 +120,7 @@ export interface CarouselSelection {
 export interface SelectCarouselInput {
   role: AccountRole;
   archetypes: Array<string | Pick<Archetype, "title">>;
-  baits?: Array<string | Pick<Bait, "body">>;
+  baits?: Array<string | Pick<Bait, "body" | "family">>;
   pool?: Pool;
   mediaRoot?: string;
   persona?: string;
@@ -187,7 +131,6 @@ export interface SelectCarouselInput {
   randomCount?: number;
   aleatoriasCount?: number;
   now?: number;
-  intrigaSeeds?: IntrigaSeeds | null;
   pools?: {
     cover?: MediaImage[];
     random?: MediaImage[];
@@ -379,7 +322,6 @@ export async function selectCarousel({
   randomCount,
   aleatoriasCount,
   now = Date.now(),
-  intrigaSeeds,
   pools,
 }: SelectCarouselInput): Promise<CarouselSelection> {
   if (!AccountRoleSchema.safeParse(role).success) {
@@ -394,9 +336,21 @@ export async function selectCarousel({
     typeof a === "string" ? a : a.title
   );
 
-  const baitBodies: string[] = (baits || []).map((b) =>
-    typeof b === "string" ? b : b.body
+  const baitRows = (baits || []).map((bait) =>
+    typeof bait === "string"
+      ? { body: bait, family: null as string | null }
+      : { body: bait.body, family: bait.family ?? null }
   );
+  const baitBodies = baitRows
+    .filter((bait) => !bait.family)
+    .map((bait) => bait.body);
+  const intrigueSeeds: IntrigaSeeds = {};
+  for (const bait of baitRows) {
+    if (!bait.family) continue;
+    if (!(INTRIGA_FAMILIES as readonly string[]).includes(bait.family)) continue;
+    const family = bait.family as IntrigaFamily;
+    (intrigueSeeds[family] ??= []).push(bait.body);
+  }
 
   const effectiveUsageDays = getUsageDays(usageDays);
   const pruned = pruneUsage(usage, effectiveUsageDays, now);
@@ -488,15 +442,13 @@ export async function selectCarousel({
       : null;
   const lastBaitFamily = lastIntrigaBaitFamily(pruned);
   const baitFamily = baitTrigger ? null : pickIntrigaFamily(lastBaitFamily);
-  const seeds = baitFamily
-    ? intrigaSeeds !== undefined
-      ? intrigaSeeds
-      : loadIntrigaSeeds()
+  const baitSeed = baitFamily
+    ? pickIntrigaSeed(
+        baitFamily,
+        recentlyUsedIntrigaSeeds(pruned),
+        intrigueSeeds
+      )
     : null;
-  const baitSeed =
-    baitFamily && seeds
-      ? pickIntrigaSeed(baitFamily, recentlyUsedIntrigaSeeds(pruned), seeds)
-      : null;
   const at = new Date(now).toISOString();
 
   const baitEntries = [...pruned.baits];

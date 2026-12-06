@@ -134,11 +134,11 @@ export async function loadEffectiveForAccount(
   const archetypes = mergeArchetypes(sharedArchetypes, roleArchetypes);
 
   const baitQuery = activeOnly
-    ? `SELECT id, scope, body, sort_order, active, created_at, updated_at
+    ? `SELECT id, scope, body, family, sort_order, active, created_at, updated_at
        FROM baits
        WHERE scope IN ('shared', $1) AND active = true
        ORDER BY sort_order ASC, created_at ASC, id ASC`
-    : `SELECT id, scope, body, sort_order, active, created_at, updated_at
+    : `SELECT id, scope, body, family, sort_order, active, created_at, updated_at
        FROM baits
        WHERE scope IN ('shared', $1)
        ORDER BY sort_order ASC, created_at ASC, id ASC`;

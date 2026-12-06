@@ -181,6 +181,7 @@ export interface Bait {
   id: string;
   scope: ContentScope;
   body: string;
+  family?: string | null;
   sort_order: number;
   active: boolean;
   created_at?: string;
@@ -190,6 +191,7 @@ export interface Bait {
 export interface BaitInputItem {
   id?: string;
   body: string;
+  family?: string | null;
   sort_order?: number;
   active?: boolean;
 }
