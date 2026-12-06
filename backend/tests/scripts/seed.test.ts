@@ -226,6 +226,30 @@ describe("Task 14: Legacy seed CLI (seed-from-legacy)", { timeout: 60000 }, () =
       assert.equal(roleBaits.length, 0);
     });
 
+    it("seeds intrigue seeds with family from intriga.json", async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "seed-intriga-test-"));
+      try {
+        await fs.writeFile(
+          path.join(dir, "intriga.json"),
+          JSON.stringify({
+            tempo: ["essa cozinha ficou pronta em 1 fim de semana", "pintei o apê em 2 dias"],
+            valor: ["ap no leblon, 800 de aluguel"],
+          }),
+          "utf-8"
+        );
+
+        const result = await seedFromLegacy({ configDir: dir, pool });
+        assert.equal(result.baitsCount, 3);
+
+        const baits = await listBaits("shared", pool);
+        assert.equal(baits.filter((b) => b.family === "tempo").length, 2);
+        assert.equal(baits.filter((b) => b.family === "valor").length, 1);
+        assert.equal(baits.filter((b) => b.family === null).length, 0);
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    });
+
     it("seeds shared archetypes if present in legacy", async () => {
       const dirWithShared = await fs.mkdtemp(path.join(os.tmpdir(), "seed-shared-test-"));
       try {
@@ -298,9 +322,13 @@ describe("Task 14: Legacy seed CLI (seed-from-legacy)", { timeout: 60000 }, () =
         );
       }
 
-      // Verify baits count in shared scope
+      // Verify baits count in shared scope: 26 mistérios + 112 sementes
       const baits = await listBaits("shared", pool);
-      assert.equal(baits.length, 26);
+      assert.equal(baits.length, 138);
+      assert.equal(baits.filter((b) => b.family === null).length, 26);
+      assert.equal(baits.filter((b) => b.family !== null).length, 112);
+      assert.equal(baits.filter((b) => b.family === "tempo").length, 14);
+      assert.equal(baits.filter((b) => b.family === "proibicao").length, 14);
     });
   });
 });

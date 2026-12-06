@@ -15,7 +15,7 @@ export async function listBaits(
 
   if (scope) {
     const result = await p.query<Bait>(
-      `SELECT id, scope, body, sort_order, active, created_at, updated_at
+      `SELECT id, scope, body, family, sort_order, active, created_at, updated_at
        FROM baits
        WHERE scope = $1
        ORDER BY sort_order ASC, created_at ASC, id ASC`,
@@ -25,7 +25,7 @@ export async function listBaits(
   }
 
   const result = await p.query<Bait>(
-    `SELECT id, scope, body, sort_order, active, created_at, updated_at
+    `SELECT id, scope, body, family, sort_order, active, created_at, updated_at
      FROM baits
      ORDER BY scope ASC, sort_order ASC, created_at ASC, id ASC`
   );
@@ -38,7 +38,7 @@ export async function getBait(
 ): Promise<Bait | null> {
   const p = poolInstance || getPool();
   const result = await p.query<Bait>(
-    `SELECT id, scope, body, sort_order, active, created_at, updated_at
+    `SELECT id, scope, body, family, sort_order, active, created_at, updated_at
      FROM baits
      WHERE id = $1`,
     [id]
@@ -61,6 +61,7 @@ export async function replaceBaitsForScope(
 
     for (let index = 0; index < items.length; index++) {
       const item = items[index];
+      const family = item.family ?? null;
       const sortOrder = item.sort_order !== undefined ? item.sort_order : index;
       const active = item.active !== undefined ? item.active : true;
 
@@ -91,19 +92,19 @@ export async function replaceBaitsForScope(
       if (existingId) {
         const updateRes = await client.query<Bait>(
           `UPDATE baits
-           SET body = $1, sort_order = $2, active = $3, updated_at = NOW()
-           WHERE id = $4
+           SET body = $1, family = $2, sort_order = $3, active = $4, updated_at = NOW()
+           WHERE id = $5
            RETURNING id`,
-          [item.body, sortOrder, active, existingId]
+          [item.body, family, sortOrder, active, existingId]
         );
         savedId = updateRes.rows[0].id;
       } else {
         const insertId = item.id || crypto.randomUUID();
         const insertRes = await client.query<Bait>(
-          `INSERT INTO baits (id, scope, body, sort_order, active, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+          `INSERT INTO baits (id, scope, body, family, sort_order, active, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
            RETURNING id`,
-          [insertId, scope, item.body, sortOrder, active]
+          [insertId, scope, item.body, family, sortOrder, active]
         );
         savedId = insertRes.rows[0].id;
       }

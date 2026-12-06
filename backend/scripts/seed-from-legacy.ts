@@ -13,6 +13,10 @@ import type {
   ArchetypeItemInput,
 } from "../src/domain/archetypes/schemas.js";
 import type { BaitItemInput } from "../src/domain/baits/schemas.js";
+import {
+  INTRIGA_FAMILIES,
+  type IntrigaFamily,
+} from "../src/domain/baits/families.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
@@ -280,6 +284,11 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
   }
 
   // 3. Seed Baits (scope = shared)
+  // Mistério vem de baits.json (family = null); intriga vem de intriga.json
+  // com a família preenchida. O arquivo é a origem; o banco é o runtime.
+  const seenBaits = new Set<string>();
+  const dedupedBaits: BaitItemInput[] = [];
+
   const baitsFile = path.join(configDir, "baits.json");
   if (await fileExists(baitsFile)) {
     const rawContent = await fs.readFile(baitsFile, "utf-8");
@@ -292,32 +301,57 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
     const rawBaits =
       baitsData.baits || baitsData.baitsByScope?.shared || [];
 
-    const seenBaits = new Set<string>();
-    const dedupedBaits: BaitItemInput[] = [];
-
     for (const item of rawBaits) {
       const rawBody = typeof item === "string" ? item : item.body;
       const body = (rawBody || "").trim();
       if (!body) continue;
 
       const key = body.toLowerCase();
-      if (!seenBaits.has(key)) {
-        seenBaits.add(key);
-        dedupedBaits.push({
-          body,
-          sort_order: dedupedBaits.length,
-          active:
-            typeof item === "object" && item.active !== undefined
-              ? item.active
-              : true,
-        });
+      if (seenBaits.has(key)) continue;
+      seenBaits.add(key);
+      dedupedBaits.push({
+        body,
+        family: null,
+        sort_order: dedupedBaits.length,
+        active:
+          typeof item === "object" && item.active !== undefined
+            ? item.active
+            : true,
+      });
+    }
+  }
+
+  const intrigaFile = path.join(configDir, "intriga.json");
+  if (await fileExists(intrigaFile)) {
+    const rawContent = await fs.readFile(intrigaFile, "utf-8");
+    const rawData = JSON.parse(rawContent) as unknown;
+
+    if (rawData && typeof rawData === "object" && !Array.isArray(rawData)) {
+      for (const family of INTRIGA_FAMILIES) {
+        const list = (rawData as Record<string, unknown>)[family];
+        if (!Array.isArray(list)) continue;
+
+        for (const item of list) {
+          const body = typeof item === "string" ? item.trim() : "";
+          if (!body) continue;
+
+          const key = body.toLowerCase();
+          if (seenBaits.has(key)) continue;
+          seenBaits.add(key);
+          dedupedBaits.push({
+            body,
+            family: family as IntrigaFamily,
+            sort_order: dedupedBaits.length,
+            active: true,
+          });
+        }
       }
     }
+  }
 
-    if (dedupedBaits.length > 0) {
-      await replaceBaitsForScope("shared", dedupedBaits, p);
-      result.baitsCount = dedupedBaits.length;
-    }
+  if (dedupedBaits.length > 0) {
+    await replaceBaitsForScope("shared", dedupedBaits, p);
+    result.baitsCount = dedupedBaits.length;
   }
 
   return result;

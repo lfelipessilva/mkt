@@ -325,6 +325,7 @@ export function TextsPage(): React.JSX.Element {
       id: `temp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       scope: activeScope,
       body,
+      family: null,
       sort_order: baits.length,
       active: true,
     };
@@ -373,6 +374,7 @@ export function TextsPage(): React.JSX.Element {
       const items: BaitInputItem[] = baits.map((b, idx) => ({
         id: b.id.startsWith("temp-") ? undefined : b.id,
         body: b.body.trim(),
+        family: b.family ?? null,
         sort_order: idx,
         active: b.active,
       }));
