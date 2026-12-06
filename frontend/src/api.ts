@@ -267,6 +267,23 @@ export async function uploadMedia(
   });
 }
 
+export interface NamePendingMediaResult {
+  processed: number;
+  named: number;
+  unchanged: number;
+  failed: number;
+  skippedReason?: string;
+}
+
+export async function namePendingMedia(
+  limit?: number
+): Promise<NamePendingMediaResult> {
+  return apiFetch<NamePendingMediaResult>("/media/name-pending", {
+    method: "POST",
+    body: JSON.stringify(limit ? { limit } : {}),
+  });
+}
+
 export async function deleteMedia(
   storagePath: string
 ): Promise<{ ok: boolean; deleted: string }> {

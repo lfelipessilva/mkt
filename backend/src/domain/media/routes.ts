@@ -12,6 +12,7 @@ import {
   validCategoriesForScope,
   MEDIA_SCOPES,
   isCarouselStoragePath,
+  mediaStoragePath,
   type MediaCategory,
 } from "./paths.js";
 import {
@@ -21,14 +22,9 @@ import {
   extractImageDimensions,
   uniqueMediaFilename,
 } from "./store.js";
-import {
-  minifyImageForUpload,
-  prepareImageForNaming,
-} from "./process.js";
-import {
-  generateImageName,
-  fallbackImageSlug,
-} from "../../pipeline/imageNaming.js";
+import { minifyImageForUpload } from "./process.js";
+import { namePendingMediaJob } from "./aiNaming.js";
+import { fallbackImageSlug } from "../../pipeline/imageNaming.js";
 import {
   GetMediaQuerySchema,
   DeleteMediaSchema,
@@ -196,34 +192,16 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
       finalContentType = "image/jpeg";
     }
 
+    // Ingest is deliberately fast: the image is stored with a safe fallback
+    // name and queued for the background Gemini naming worker.
     const fallbackBase = fallbackImageSlug(sanitizedFilename);
-    let baseName = fallbackBase;
-    let aiNamed = false;
-    let aiError: string | undefined;
-
-    if (autoName) {
-      const namingInput = await prepareImageForNaming(finalBuffer);
-      const generated = await generateImageName({
-        buffer: namingInput.buffer,
-        mimeType: namingInput.contentType,
-        scope,
-        category,
-        originalFilename: sanitizedFilename,
-      });
-      baseName = generated.slug;
-      aiNamed = generated.usedAI;
-      aiError = generated.error;
-    }
-
     const filename = await uniqueMediaFilename(
       scope,
       category,
-      baseName,
+      fallbackBase,
       finalExt
     );
-    const storagePath = scope === "listo"
-      ? path.posix.join("media", "listo", filename)
-      : path.posix.join("media", scope, category, filename);
+    const storagePath = mediaStoragePath(scope, category, filename);
 
     // Upload directly to Silo
     await uploadMediaToSilo(storagePath, finalBuffer, finalContentType);
@@ -241,15 +219,30 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
       width: dims.width,
       height: dims.height,
       active: true,
+      ai_name_status: autoName ? "pending" : "skipped",
     });
 
     return reply.code(201).send({
       ...asset,
       original_byte_size: originalByteSize,
       compressed: compress,
-      ai_named: aiNamed,
-      ...(aiError ? { ai_error: aiError } : {}),
+      ai_named: false,
+      ai_name_pending: autoName,
     });
+  });
+
+  // POST /api/v1/media/name-pending
+  // Manually runs the background naming queue (same job the cron uses).
+  app.post("/name-pending", async (request, reply) => {
+    const body = (request.body ?? {}) as { limit?: unknown };
+    const parsedLimit = Number(body.limit);
+    const limit =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(Math.floor(parsedLimit), 500)
+        : undefined;
+
+    const result = await namePendingMediaJob({ limit });
+    return reply.send(result);
   });
 
   // DELETE /api/v1/media

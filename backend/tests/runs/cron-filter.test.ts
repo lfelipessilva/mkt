@@ -296,6 +296,7 @@ describe("Task 13: Cron, bot, auto-dispatch hooks", { timeout: 60000 }, () => {
       assert.ok(task.tasks.automationTask);
       assert.ok(task.tasks.pollingTask);
       assert.ok(task.tasks.metricsTask);
+      assert.ok(task.tasks.mediaNamingTask);
       assert.equal(typeof task.tasks.stop, "function");
 
       task.tasks.stop();

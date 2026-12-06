@@ -2,6 +2,7 @@ import cron, { type ScheduledTask } from "node-cron";
 import type { Pool } from "pg";
 import { getPool } from "./shared/db/client.js";
 import { runAutomationTick } from "./domain/automation/ticker.js";
+import { namePendingMediaJob } from "./domain/media/aiNaming.js";
 import { pollPendingPostsJob } from "./domain/social/polling.js";
 import { syncTikTokMetricsDailyJob } from "./domain/social/metricsSync.js";
 import type { SocialPublisherProvider } from "./domain/social/types.js";
@@ -11,6 +12,7 @@ export interface CronConfig {
   schedule?: string;
   pollingSchedule?: string;
   metricsSchedule?: string;
+  mediaNamingSchedule?: string;
   timezone?: string;
   pool?: Pool;
   socialPublisherProvider?: SocialPublisherProvider;
@@ -21,6 +23,7 @@ export interface RunningCronTasks {
   automationTask: ScheduledTask;
   pollingTask: ScheduledTask;
   metricsTask: ScheduledTask;
+  mediaNamingTask: ScheduledTask;
   stop: () => void;
 }
 
@@ -57,6 +60,10 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     options.metricsSchedule ||
     process.env.METRICS_CRON_SCHEDULE ||
     "0 4 * * *";
+  const mediaNamingSchedule =
+    options.mediaNamingSchedule ||
+    process.env.MEDIA_NAMING_CRON_SCHEDULE ||
+    "0 3,15 * * *";
   const timezone = options.timezone || process.env.TZ || "America/Sao_Paulo";
   const pool = options.pool || getPool();
 
@@ -68,6 +75,11 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
   }
   if (!cron.validate(metricsSchedule)) {
     throw new Error(`METRICS_CRON_SCHEDULE inválido: ${metricsSchedule}`);
+  }
+  if (!cron.validate(mediaNamingSchedule)) {
+    throw new Error(
+      `MEDIA_NAMING_CRON_SCHEDULE inválido: ${mediaNamingSchedule}`
+    );
   }
 
   const automationTask = cron.schedule(
@@ -106,14 +118,35 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     { timezone }
   );
 
+  const mediaNamingTask = cron.schedule(
+    mediaNamingSchedule,
+    async () => {
+      try {
+        const result = await namePendingMediaJob({ pool });
+        if (result.processed > 0) {
+          console.log(
+            `[cron:media-naming] processed=${result.processed} named=${result.named} unchanged=${result.unchanged} failed=${result.failed}`
+          );
+        } else if (result.skippedReason) {
+          console.log(`[cron:media-naming] skipped: ${result.skippedReason}`);
+        }
+      } catch (e: any) {
+        console.error("[cron:media-naming]", e.message);
+      }
+    },
+    { timezone }
+  );
+
   const runningTasks: RunningCronTasks = {
     automationTask,
     pollingTask,
     metricsTask,
+    mediaNamingTask,
     stop: () => {
       automationTask.stop();
       pollingTask.stop();
       metricsTask.stop();
+      mediaNamingTask.stop();
     },
   };
 
@@ -124,6 +157,7 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     originalStop();
     pollingTask.stop();
     metricsTask.stop();
+    mediaNamingTask.stop();
   };
 
   // Boot calls recover + one tick

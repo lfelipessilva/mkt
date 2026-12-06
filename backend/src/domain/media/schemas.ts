@@ -4,6 +4,15 @@ import { MEDIA_CATEGORIES, type MediaCategory } from "./paths.js";
 
 export const MediaCategorySchema = z.enum(MEDIA_CATEGORIES);
 
+export const AiNameStatusSchema = z.enum([
+  "pending",
+  "named",
+  "failed",
+  "skipped",
+]);
+
+export type AiNameStatus = z.infer<typeof AiNameStatusSchema>;
+
 export const MediaAssetSchema = z.object({
   id: z.string().uuid(),
   scope: ContentScopeSchema,
@@ -14,6 +23,11 @@ export const MediaAssetSchema = z.object({
   width: z.coerce.number().int().nullable().optional(),
   height: z.coerce.number().int().nullable().optional(),
   active: z.boolean().default(true),
+  ai_name_status: AiNameStatusSchema.optional(),
+  ai_name_attempts: z.coerce.number().int().optional(),
+  ai_name_error: z.string().nullable().optional(),
+  ai_named_at: z.coerce.date().nullable().optional(),
+  ai_named: z.boolean().optional(),
   created_at: z.coerce.date().optional(),
   updated_at: z.coerce.date().optional(),
 });

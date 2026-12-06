@@ -9,7 +9,12 @@ import {
   type MediaCategory,
   type MediaAsset,
 } from "../../types";
-import { getMedia, uploadMedia, deleteMedia } from "../../api";
+import {
+  getMedia,
+  uploadMedia,
+  deleteMedia,
+  namePendingMedia,
+} from "../../api";
 import { AuthImage } from "../../components/AuthImage";
 import { FolderArchive, Sparkles, Trash2, UploadCloud, X } from "lucide-react";
 import {
@@ -42,11 +47,32 @@ interface Feedback {
   details?: string[];
 }
 
+const UPLOAD_CONCURRENCY = 3;
+const MANUAL_NAMING_LIMIT = 25;
+
 function formatBytes(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  let nextIndex = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex++;
+        await worker(items[index]);
+      }
+    }
+  );
+  await Promise.all(runners);
 }
 
 export function MediaPage(): React.JSX.Element {
@@ -77,6 +103,7 @@ export function MediaPage(): React.JSX.Element {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [namingPending, setNamingPending] = useState(false);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -91,9 +118,11 @@ export function MediaPage(): React.JSX.Element {
 
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const loadMedia = useCallback(async () => {
+  const loadMedia = useCallback(async (options?: { keepFeedback?: boolean }) => {
     setLoading(true);
-    setFeedback(null);
+    if (!options?.keepFeedback) {
+      setFeedback(null);
+    }
     try {
       const data = await getMedia({
         scope: activeScope,
@@ -157,43 +186,54 @@ export function MediaPage(): React.JSX.Element {
     const failedFiles: File[] = [];
     const errors: string[] = [];
     let successCount = 0;
-    let aiNamedCount = 0;
+    let queuedForNamingCount = 0;
     let originalBytes = 0;
     let uploadedBytes = 0;
+    let completed = 0;
 
     setUploading(true);
     setFeedback(null);
+    setUploadProgress({
+      current: 0,
+      total: filesToUpload.length,
+      filename: "preparando envio...",
+    });
 
-    for (let i = 0; i < filesToUpload.length; i++) {
-      const file = filesToUpload[i];
-      setUploadProgress({
-        current: i + 1,
-        total: filesToUpload.length,
-        filename: file.name,
-      });
-      originalBytes += file.size;
+    await runWithConcurrency(
+      filesToUpload,
+      UPLOAD_CONCURRENCY,
+      async (file) => {
+        originalBytes += file.size;
 
-      try {
-        const uploaded = await uploadMedia(file, activeScope, activeCategory, {
-          compress,
-          autoName,
-        });
-        successCount++;
-        uploadedBytes += uploaded.byte_size ?? 0;
-        if (uploaded.ai_named) aiNamedCount++;
-        setAssets((prev) => [
-          uploaded,
-          ...prev.filter((a) => a.storage_path !== uploaded.storage_path),
-        ]);
-      } catch (err) {
-        failedFiles.push(file);
-        errors.push(
-          `${file.name}: ${
-            err instanceof Error ? err.message : "erro desconhecido"
-          }`
-        );
+        try {
+          const uploaded = await uploadMedia(file, activeScope, activeCategory, {
+            compress,
+            autoName,
+          });
+          successCount++;
+          uploadedBytes += uploaded.byte_size ?? 0;
+          if (uploaded.ai_name_pending) queuedForNamingCount++;
+          setAssets((prev) => [
+            uploaded,
+            ...prev.filter((a) => a.storage_path !== uploaded.storage_path),
+          ]);
+        } catch (err) {
+          failedFiles.push(file);
+          errors.push(
+            `${file.name}: ${
+              err instanceof Error ? err.message : "erro desconhecido"
+            }`
+          );
+        } finally {
+          completed++;
+          setUploadProgress({
+            current: completed,
+            total: filesToUpload.length,
+            filename: file.name,
+          });
+        }
       }
-    }
+    );
 
     setUploading(false);
     setUploadProgress(null);
@@ -213,8 +253,8 @@ export function MediaPage(): React.JSX.Element {
         ? ` Economia: ${formatBytes(originalBytes)} → ${formatBytes(uploadedBytes)}.`
         : "";
     const aiNote =
-      autoName && aiNamedCount > 0
-        ? ` ${aiNamedCount} nomeada(s) pela IA.`
+      queuedForNamingCount > 0
+        ? ` ${queuedForNamingCount} na fila para nomeação por IA.`
         : "";
     const failureNote =
       failedFiles.length > 0
@@ -226,6 +266,33 @@ export function MediaPage(): React.JSX.Element {
       message: `${successCount} imagem(ns) enviada(s)${compress ? " e minificada(s)" : ""}.${aiNote}${savings}${failureNote}`,
       details: errors.slice(0, 6),
     });
+  };
+
+  const handleNamePending = async () => {
+    setNamingPending(true);
+    setFeedback(null);
+    try {
+      const result = await namePendingMedia(MANUAL_NAMING_LIMIT);
+      if (result.skippedReason) {
+        setFeedback({ tone: "warning", message: result.skippedReason });
+        return;
+      }
+      await loadMedia({ keepFeedback: true });
+      setFeedback({
+        tone: "success",
+        message: `Nomeação concluída: ${result.named} renomeada(s), ${result.unchanged} já correta(s), ${result.failed} falha(s) de ${result.processed} processada(s).`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Erro ao nomear mídias pendentes",
+      });
+    } finally {
+      setNamingPending(false);
+    }
   };
 
   const handleDelete = async (asset: MediaAsset) => {
@@ -257,6 +324,9 @@ export function MediaPage(): React.JSX.Element {
   };
 
   const selectedBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  const pendingNamingCount = assets.filter(
+    (asset) => asset.ai_name_status === "pending"
+  ).length;
   const progressPercent = uploadProgress
     ? Math.round((uploadProgress.current / uploadProgress.total) * 100)
     : 0;
@@ -398,8 +468,8 @@ export function MediaPage(): React.JSX.Element {
               onChange={(e) => setCompress(e.target.checked)}
             />
             <CheckboxField
-              label="Nomear com IA"
-              description="Usa Gemini Vision para gerar um nome descritivo em português."
+              label="Nomear com IA em segundo plano"
+              description="Enfileira para o Gemini Vision nomear em português (2x ao dia), sem travar o envio."
               checked={autoName}
               disabled={uploading}
               onChange={(e) => setAutoName(e.target.checked)}
@@ -441,13 +511,32 @@ export function MediaPage(): React.JSX.Element {
       </Card>
 
       <div className="flex flex-col gap-4">
-        <div>
-          <h3 className="text-base font-semibold tracking-tight text-slate-900">
-            Mídias ({assets.length})
-          </h3>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {MEDIA_SCOPE_LABELS[activeScope]} / {CATEGORY_LABELS[activeCategory]}
-          </p>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-base font-semibold tracking-tight text-slate-900">
+              Mídias ({assets.length})
+            </h3>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {MEDIA_SCOPE_LABELS[activeScope]} / {CATEGORY_LABELS[activeCategory]}
+              {pendingNamingCount > 0 && (
+                <span className="ml-2 text-amber-600">
+                  {pendingNamingCount} aguardando nome da IA
+                </span>
+              )}
+            </p>
+          </div>
+          {pendingNamingCount > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleNamePending()}
+              isLoading={namingPending}
+              disabled={namingPending}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+              Nomear pendentes agora
+            </Button>
+          )}
         </div>
 
         {loading ? (
@@ -485,6 +574,23 @@ export function MediaPage(): React.JSX.Element {
                   >
                     {asset.filename}
                   </span>
+                  {asset.ai_name_status === "pending" && (
+                    <span
+                      className="inline-flex w-fit items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+                      title="Será renomeada pelo Gemini na próxima execução do worker"
+                    >
+                      <Sparkles className="h-2.5 w-2.5" />
+                      IA na fila
+                    </span>
+                  )}
+                  {asset.ai_name_status === "failed" && (
+                    <span
+                      className="inline-flex w-fit items-center gap-1 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600"
+                      title={asset.ai_name_error ?? "Falha ao nomear com IA"}
+                    >
+                      IA falhou
+                    </span>
+                  )}
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>{formatBytes(asset.byte_size)}</span>
                     <button

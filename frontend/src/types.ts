@@ -209,6 +209,8 @@ export const MEDIA_CATEGORIES_FOR_SCOPE: Record<
   listo: ["listo"],
 };
 
+export type AiNameStatus = "pending" | "named" | "failed" | "skipped";
+
 export interface MediaAsset {
   id: string;
   scope: MediaScope;
@@ -219,6 +221,11 @@ export interface MediaAsset {
   width?: number | null;
   height?: number | null;
   active: boolean;
+  ai_name_status?: AiNameStatus;
+  ai_name_attempts?: number;
+  ai_name_error?: string | null;
+  ai_named_at?: string | null;
+  ai_named?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -232,6 +239,7 @@ export interface UploadMediaResult extends MediaAsset {
   original_byte_size?: number;
   compressed?: boolean;
   ai_named?: boolean;
+  ai_name_pending?: boolean;
   ai_error?: string | null;
 }
 

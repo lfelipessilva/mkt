@@ -345,6 +345,68 @@ describe("media assets routes, store & traversal security", { timeout: 60000 }, 
       assert.notEqual(first.json().storage_path, second.json().storage_path);
     });
 
+    it("queues AI naming instead of blocking the upload on Gemini", async () => {
+      const form = new FormData();
+      form.append("scope", "single_man");
+      form.append("category", "cover");
+      form.append("auto_name", "true");
+      form.append(
+        "file",
+        new Blob(["queued-content"], { type: "image/jpeg" }),
+        "IMG_9999.jpg"
+      );
+
+      const resObj = new Response(form);
+      const payload = Buffer.from(await resObj.arrayBuffer());
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/media/upload",
+        headers: {
+          ...authHeaders,
+          "content-type": resObj.headers.get("content-type")!,
+        },
+        payload,
+      });
+
+      assert.equal(res.statusCode, 201);
+      const asset = res.json();
+      assert.equal(asset.filename, "img_9999.jpg");
+      assert.equal(asset.ai_name_status, "pending");
+      assert.equal(asset.ai_name_pending, true);
+      assert.equal(asset.ai_named, false);
+      assert.equal(asset.storage_path, "media/single_man/cover/img_9999.jpg");
+    });
+
+    it("marks uploads as skipped when auto_name is off", async () => {
+      const form = new FormData();
+      form.append("scope", "shared");
+      form.append("category", "random");
+      form.append(
+        "file",
+        new Blob(["manual-content"], { type: "image/jpeg" }),
+        "manual_foto.jpg"
+      );
+
+      const resObj = new Response(form);
+      const payload = Buffer.from(await resObj.arrayBuffer());
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/media/upload",
+        headers: {
+          ...authHeaders,
+          "content-type": resObj.headers.get("content-type")!,
+        },
+        payload,
+      });
+
+      assert.equal(res.statusCode, 201);
+      const asset = res.json();
+      assert.equal(asset.ai_name_status, "skipped");
+      assert.equal(asset.ai_name_pending, false);
+    });
+
     it("rejects invalid scope or category with 400", async () => {
       const form = new FormData();
       form.append("scope", "invalid_scope");

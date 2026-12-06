@@ -99,6 +99,23 @@ As mídias são organizadas por escopo e categoria exclusivamente no bucket `med
 
 Os carrosséis gerados (slides renderizados e `meta.json`) são armazenados de forma permanente no bucket `carousels` do Silo (com arquivos temporários em disco apenas durante a renderização e despacho).
 
+### Nomeação por IA em segundo plano
+
+O upload é sempre rápido: a imagem é comprimida (opcionalmente), gravada no Silo com um nome seguro (ex.: `img_1234.jpg`) e indexada em `media_assets`. Quando a opção **Nomear com IA** está marcada, o asset entra na fila `ai_name_status = 'pending'`.
+
+Um worker em background (`namePendingMediaJob`) roda de acordo com `MEDIA_NAMING_CRON_SCHEDULE` (padrão `0 3,15 * * *`, duas vezes ao dia). Ele baixa cada imagem pendente do Silo, consulta o Gemini Vision, renomeia o objeto no Silo e atualiza `storage_path`/`filename` na mesma linha, preservando as referências por `media_id`. Assets que já estão com o nome correto apenas saem da fila; falhas são registradas em `ai_name_error` e o asset deixa de ser tentado após `MEDIA_NAMING_MAX_ATTEMPTS`.
+
+Para rodar a fila manualmente (ou forçar o backfill da biblioteca existente), use o botão **Nomear pendentes agora** na tela de mídias ou:
+
+```bash
+curl -X POST "$APP_BASE_URL/api/v1/media/name-pending" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"limit":100}'
+```
+
+Variáveis: `MEDIA_NAMING_LIMIT` (assets por execução, padrão 100), `MEDIA_NAMING_MAX_ATTEMPTS` (padrão 3) e `MEDIA_NAMING_PAUSE_MS` (pausa entre imagens, padrão 1500ms).
+
 ## Telegram Bot
 
 - `/gerar` — Gera carrosséis para todas as contas ativas
