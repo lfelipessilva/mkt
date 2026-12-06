@@ -33,6 +33,20 @@ export function validCategoriesForScope(scope: ContentScope): readonly MediaCate
   return CATEGORIES_BY_SCOPE[scope] ?? [];
 }
 
+/**
+ * Canonical storage path (Silo key) for a media asset. The listo scope lives
+ * directly under media/listo, every other scope is nested by category.
+ */
+export function mediaStoragePath(
+  scope: ContentScope,
+  category: MediaCategory,
+  filename: string
+): string {
+  return scope === "listo"
+    ? path.posix.join("media", "listo", filename)
+    : path.posix.join("media", scope, category, filename);
+}
+
 const CANONICAL_CATEGORY: Record<string, MediaCategory> = {
   cover: "cover",
   capas: "cover",

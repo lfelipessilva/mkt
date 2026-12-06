@@ -14,9 +14,10 @@ import {
   MEDIA_SCOPES,
   validCategoriesForScope,
   parseSiloMediaKey,
+  mediaStoragePath,
   type MediaCategory,
 } from "./paths.js";
-import type { MediaAsset } from "./schemas.js";
+import type { AiNameStatus, MediaAsset } from "./schemas.js";
 
 const SUPPORTED_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
@@ -35,6 +36,17 @@ export interface UpsertMediaAssetInput {
   width?: number | null;
   height?: number | null;
   active?: boolean;
+  ai_name_status?: AiNameStatus;
+}
+
+export interface PendingAiNameAsset {
+  id: string;
+  scope: ContentScope;
+  category: MediaCategory;
+  storage_path: string;
+  filename: string;
+  byte_size: number | null;
+  ai_name_attempts: number;
 }
 
 /**
@@ -138,6 +150,11 @@ function mapMediaAssetRow(row: any): MediaAsset {
       row.byte_size !== null && row.byte_size !== undefined
         ? Number(row.byte_size)
         : null,
+    ai_name_attempts:
+      row.ai_name_attempts !== null && row.ai_name_attempts !== undefined
+        ? Number(row.ai_name_attempts)
+        : 0,
+    ai_named: row.ai_name_status === "named",
   };
 }
 
@@ -169,7 +186,8 @@ export async function listMediaAssets(
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const query = `
-    SELECT id, scope, category, storage_path, filename, byte_size, width, height, active, created_at, updated_at
+    SELECT id, scope, category, storage_path, filename, byte_size, width, height, active,
+           ai_name_status, ai_name_attempts, ai_name_error, ai_named_at, created_at, updated_at
     FROM media_assets
     ${whereClause}
     ORDER BY created_at DESC, filename ASC
@@ -223,7 +241,8 @@ export async function getMediaAssetByStoragePath(
     : path.posix.join("media", storagePath);
 
   const result = await p.query(
-    `SELECT id, scope, category, storage_path, filename, byte_size, width, height, active, created_at, updated_at
+    `SELECT id, scope, category, storage_path, filename, byte_size, width, height, active,
+            ai_name_status, ai_name_attempts, ai_name_error, ai_named_at, created_at, updated_at
      FROM media_assets
      WHERE storage_path = $1 OR storage_path = $2`,
     [storagePath, normalized]
@@ -241,7 +260,8 @@ export async function uniqueMediaFilename(
   category: MediaCategory,
   base: string,
   ext: string,
-  poolInstance?: Pool
+  poolInstance?: Pool,
+  excludeStoragePath?: string
 ): Promise<string> {
   const p = poolInstance || getPool();
   const safeBase = (base || "imagem").replace(/[^a-zA-Z0-9_.-]+/g, "_");
@@ -250,10 +270,12 @@ export async function uniqueMediaFilename(
   for (let suffix = 1; suffix < 1000; suffix++) {
     const filename =
       suffix === 1 ? `${safeBase}${safeExt}` : `${safeBase}_${suffix}${safeExt}`;
-    const storagePath =
-      scope === "listo"
-        ? path.posix.join("media", "listo", filename)
-        : path.posix.join("media", scope, category, filename);
+    const storagePath = mediaStoragePath(scope, category, filename);
+    // excludeStoragePath lets a rename keep its current name without colliding
+    // with the row being updated.
+    if (excludeStoragePath && storagePath === excludeStoragePath) {
+      return filename;
+    }
     const existing = await p.query(
       "SELECT 1 FROM media_assets WHERE storage_path = $1 LIMIT 1",
       [storagePath]
@@ -275,8 +297,8 @@ export async function upsertMediaAsset(
   const active = input.active !== undefined ? input.active : true;
 
   const result = await p.query(
-    `INSERT INTO media_assets (scope, category, storage_path, filename, byte_size, width, height, active, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+    `INSERT INTO media_assets (scope, category, storage_path, filename, byte_size, width, height, active, ai_name_status, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 'pending'), NOW())
      ON CONFLICT (storage_path) DO UPDATE SET
        scope = EXCLUDED.scope,
        category = EXCLUDED.category,
@@ -285,8 +307,13 @@ export async function upsertMediaAsset(
        width = COALESCE(EXCLUDED.width, media_assets.width),
        height = COALESCE(EXCLUDED.height, media_assets.height),
        active = EXCLUDED.active,
+       ai_name_status = CASE WHEN $9::text IS NULL THEN media_assets.ai_name_status ELSE $9 END,
+       ai_name_attempts = CASE WHEN $9::text IS NULL THEN media_assets.ai_name_attempts ELSE 0 END,
+       ai_name_error = CASE WHEN $9::text IS NULL THEN media_assets.ai_name_error ELSE NULL END,
+       ai_named_at = CASE WHEN $9::text IS NULL THEN media_assets.ai_named_at ELSE NULL END,
        updated_at = NOW()
-     RETURNING id, scope, category, storage_path, filename, byte_size, width, height, active, created_at, updated_at`,
+     RETURNING id, scope, category, storage_path, filename, byte_size, width, height, active,
+               ai_name_status, ai_name_attempts, ai_name_error, ai_named_at, created_at, updated_at`,
     [
       input.scope,
       input.category,
@@ -296,10 +323,98 @@ export async function upsertMediaAsset(
       input.width ?? null,
       input.height ?? null,
       active,
+      input.ai_name_status ?? null,
     ]
   );
 
   return mapMediaAssetRow(result.rows[0]);
+}
+
+/**
+ * Lists active assets waiting for background AI naming.
+ */
+export async function listPendingAiNameAssets(
+  limit: number,
+  maxAttempts: number,
+  poolInstance?: Pool
+): Promise<PendingAiNameAsset[]> {
+  const p = poolInstance || getPool();
+  const result = await p.query<PendingAiNameAsset>(
+    `SELECT id, scope, category, storage_path, filename, byte_size, ai_name_attempts
+     FROM media_assets
+     WHERE active = true
+       AND ai_name_status = 'pending'
+       AND ai_name_attempts < $1
+       AND storage_path LIKE 'media/%'
+     ORDER BY created_at ASC
+     LIMIT $2`,
+    [maxAttempts, limit]
+  );
+
+  return result.rows.map((row) => ({
+    ...row,
+    ai_name_attempts: Number(row.ai_name_attempts ?? 0),
+    byte_size:
+      row.byte_size !== null && row.byte_size !== undefined
+        ? Number(row.byte_size)
+        : null,
+  }));
+}
+
+/**
+ * Marks an asset as successfully named, optionally moving it to a new path.
+ */
+export async function markMediaAssetAiNamed(
+  id: string,
+  input: { storage_path: string; filename: string },
+  poolInstance?: Pool
+): Promise<MediaAsset> {
+  const p = poolInstance || getPool();
+  const result = await p.query(
+    `UPDATE media_assets
+     SET storage_path = $2,
+         filename = $3,
+         ai_name_status = 'named',
+         ai_name_attempts = 0,
+         ai_name_error = NULL,
+         ai_named_at = NOW(),
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, scope, category, storage_path, filename, byte_size, width, height, active,
+               ai_name_status, ai_name_attempts, ai_name_error, ai_named_at, created_at, updated_at`,
+    [id, input.storage_path, input.filename]
+  );
+
+  if (!result.rows[0]) {
+    throw new AppError(`Media asset '${id}' not found`, 404, "not_found");
+  }
+
+  return mapMediaAssetRow(result.rows[0]);
+}
+
+/**
+ * Records a naming failure. After maxAttempts the asset leaves the queue so a
+ * permanently broken image does not block the worker forever.
+ */
+export async function markMediaAssetAiNameFailure(
+  id: string,
+  error: string,
+  maxAttempts: number,
+  poolInstance?: Pool
+): Promise<void> {
+  const p = poolInstance || getPool();
+  await p.query(
+    `UPDATE media_assets
+     SET ai_name_attempts = ai_name_attempts + 1,
+         ai_name_error = $2,
+         ai_name_status = CASE
+           WHEN ai_name_attempts + 1 >= $3 THEN 'failed'
+           ELSE 'pending'
+         END,
+         updated_at = NOW()
+     WHERE id = $1`,
+    [id, error.slice(0, 2000), maxAttempts]
+  );
 }
 
 /**

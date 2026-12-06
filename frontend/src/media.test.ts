@@ -8,6 +8,7 @@ import {
   getMedia,
   uploadMedia,
   deleteMedia,
+  namePendingMedia,
   getMediaFileUrl,
   fetchMediaBlob,
   setToken,
@@ -177,6 +178,36 @@ describe("Media library configuration & API", () => {
       assert.equal(result.compressed, true);
       assert.equal(result.ai_named, true);
       assert.equal(result.original_byte_size, 1600);
+    });
+
+    it("namePendingMedia POSTs to the background naming queue", async () => {
+      let requestedUrl = "";
+      let requestedMethod = "";
+      let requestedBody = "";
+
+      globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrl = String(input);
+        requestedMethod = init?.method ?? "GET";
+        requestedBody = String(init?.body);
+
+        return new Response(
+          JSON.stringify({
+            processed: 3,
+            named: 2,
+            unchanged: 1,
+            failed: 0,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      };
+
+      const result = await namePendingMedia(25);
+
+      assert.equal(requestedUrl, "/api/v1/media/name-pending");
+      assert.equal(requestedMethod, "POST");
+      assert.deepEqual(JSON.parse(requestedBody), { limit: 25 });
+      assert.equal(result.processed, 3);
+      assert.equal(result.named, 2);
     });
 
     it("deleteMedia calls DELETE /api/v1/media with storage_path", async () => {
