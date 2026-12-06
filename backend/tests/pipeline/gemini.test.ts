@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { SchemaType } from "@google/generative-ai";
 import {
   toGeminiSchema,
@@ -9,9 +12,43 @@ import {
   buildUserPrompt,
   cleanVisualTopic,
   RESPONSE_SCHEMA,
+  SYSTEM_INSTRUCTION,
 } from "../../src/pipeline/prompts.js";
 
 describe("pipeline: gemini & prompts", () => {
+  it("SYSTEM_INSTRUCTION é idêntico em config/prompts.js e no backend", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const configSource = fs.readFileSync(
+      path.resolve(here, "../../../config/prompts.js"),
+      "utf8"
+    );
+    const match = configSource.match(/SYSTEM_INSTRUCTION = `([\s\S]*?)`;/);
+    assert.ok(match, "SYSTEM_INSTRUCTION não encontrado em config/prompts.js");
+    assert.equal(SYSTEM_INSTRUCTION, match[1]);
+  });
+
+  it("SYSTEM_INSTRUCTION cobre números, dicas, capa e as 8 famílias de intriga", () => {
+    assert.match(SYSTEM_INSTRUCTION, /REGRA DE NÚMEROS/);
+    assert.match(SYSTEM_INSTRUCTION, /economizei R\$ 430 usando o app/);
+    assert.match(SYSTEM_INSTRUCTION, /PERMITIDO E DESEJADO/);
+    assert.match(SYSTEM_INSTRUCTION, /O QUE FAZ UM ITEM BOM/);
+    assert.match(SYSTEM_INSTRUCTION, /abrir uma lacuna que a pessoa quer fechar/);
+    for (const family of [
+      "tempo",
+      "contradicao",
+      "quem_mora",
+      "inversao",
+      "perda",
+      "valor",
+      "quantidade",
+      "proibicao",
+    ]) {
+      assert.match(SYSTEM_INSTRUCTION, new RegExp(`\\b${family} —`));
+    }
+    assert.match(SYSTEM_INSTRUCTION, /deixa os perecíveis na porta da geladeira/);
+    assert.match(SYSTEM_INSTRUCTION, /organize a despensa/);
+  });
+
   it("cleanVisualTopic formats filenames properly", () => {
     assert.equal(cleanVisualTopic("mercado_compras_01.jpg"), "mercado compras");
     assert.equal(cleanVisualTopic("sala_estar.png"), "sala estar");
@@ -45,6 +82,20 @@ describe("pipeline: gemini & prompts", () => {
     });
 
     assert.ok(prompt.includes("SEM BAIT NESTE POST"));
+  });
+
+  it("buildUserPrompt pede bait de intriga ancorado no tema_visual e evita a família anterior", () => {
+    const prompt = buildUserPrompt({
+      persona: "Mulher sozinha",
+      arquetipoTitulo: "Como arrumar a cozinha",
+      baitFamily: "tempo",
+      lastBaitFamily: "contradicao",
+      slides: [{ filename: "cozinha_organizada_01.jpg" }],
+    });
+
+    assert.ok(prompt.includes("FAMÍLIA DE INTRIGA DESTE POST: tempo"));
+    assert.ok(prompt.includes('NÃO use a família "contradicao" do post anterior'));
+    assert.ok(prompt.includes('tema_visual="cozinha organizada"'));
   });
 
   it("toGeminiSchema converts json schema definition to Gemini schema", () => {

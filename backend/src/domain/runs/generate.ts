@@ -172,6 +172,8 @@ export async function generateOneCarousel(
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
+      baitFamily: selection.baitFamily,
+      lastBaitFamily: selection.lastBaitFamily,
       slides: selection.slides,
     });
   }

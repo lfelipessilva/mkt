@@ -22,6 +22,34 @@ export { getUsageDays, recordMediaUsage, recentlyUsedFilenames };
 
 const IMAGE_RE = /\.(jpe?g|png|webp)$/i;
 
+/**
+ * Famílias do bait de intriga gerado pelo modelo a partir do tema_visual.
+ * As primárias funcionam sobre qualquer foto; as secundárias só entram quando
+ * a cena sustenta (armário, varanda, cozinha etc.).
+ */
+export const PRIMARY_INTRIGA_FAMILIES = [
+  "tempo",
+  "contradicao",
+  "quem_mora",
+  "inversao",
+  "perda",
+] as const;
+
+export const SECONDARY_INTRIGA_FAMILIES = [
+  "valor",
+  "quantidade",
+  "proibicao",
+] as const;
+
+export const INTRIGA_FAMILIES = [
+  ...PRIMARY_INTRIGA_FAMILIES,
+  ...SECONDARY_INTRIGA_FAMILIES,
+] as const;
+
+export type IntrigaFamily = (typeof INTRIGA_FAMILIES)[number];
+
+const INTRIGA_PREFIX = "intriga:";
+
 export interface MediaImage {
   filename: string;
   path: string;
@@ -56,6 +84,10 @@ export interface CarouselSelection {
   persona?: string;
   arquetipoTitulo: string;
   baitTrigger: string | null;
+  /** Bait de intriga gerado pelo modelo, quando não há mistério neste post. */
+  baitFamily: IntrigaFamily | null;
+  /** Família usada no post anterior da conta, para o prompt não repetir. */
+  lastBaitFamily: IntrigaFamily | null;
   slides: SlideSelection[];
   usageUpdate: {
     entries: UsageEntry[];
@@ -128,6 +160,44 @@ export function pruneUsage(usage?: UsageData | null, days = 7, now = Date.now())
 
 export function recentlyUsedBaits(usage?: UsageData | null): Set<string> {
   return new Set((usage?.baits || []).map((e) => e.bait));
+}
+
+export function lastIntrigaBaitFamily(
+  usage?: UsageData | null
+): IntrigaFamily | null {
+  const entries = usage?.baits || [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const bait = entries[i].bait;
+    if (!bait.startsWith(INTRIGA_PREFIX)) continue;
+    const family = bait.slice(INTRIGA_PREFIX.length) as IntrigaFamily;
+    if ((INTRIGA_FAMILIES as readonly string[]).includes(family)) return family;
+  }
+  return null;
+}
+
+/**
+ * Sorteia a família de intriga do post evitando repetir a família do post
+ * anterior da mesma conta. As famílias primárias têm peso maior porque
+ * funcionam sobre qualquer imagem.
+ */
+export function pickIntrigaFamily(
+  lastFamily?: IntrigaFamily | string | null
+): IntrigaFamily {
+  const allowed = INTRIGA_FAMILIES.filter((family) => family !== lastFamily);
+  const pool = [
+    ...allowed,
+    ...allowed.filter((family) =>
+      (PRIMARY_INTRIGA_FAMILIES as readonly string[]).includes(family)
+    ),
+  ];
+  return pickRandom(pool.length ? pool : [...INTRIGA_FAMILIES]);
+}
+
+export function intrigaUsageEntry(
+  family: IntrigaFamily,
+  at: string
+): BaitUsageEntry {
+  return { bait: `${INTRIGA_PREFIX}${family}`, at };
 }
 
 export function filenameStem(filename: string): string {
@@ -275,11 +345,20 @@ export async function selectCarousel({
   }));
 
   const arquetipoTitulo = pickRandom(archetypeTitles);
+
+  // Metade dos posts usa um gatilho de mistério já cadastrado (fluxo atual).
+  // A outra metade gera um bait de intriga ancorado na imagem do slide.
   const baitTrigger =
     baitBodies.length > 0 && Math.random() < 0.5
       ? pickBait(baitBodies, usedBaits)
       : null;
+  const lastBaitFamily = lastIntrigaBaitFamily(pruned);
+  const baitFamily = baitTrigger ? null : pickIntrigaFamily(lastBaitFamily);
   const at = new Date(now).toISOString();
+
+  const baitEntries = [...pruned.baits];
+  if (baitTrigger) baitEntries.push({ bait: baitTrigger, at });
+  else if (baitFamily) baitEntries.push(intrigaUsageEntry(baitFamily, at));
 
   return {
     role,
@@ -287,15 +366,15 @@ export async function selectCarousel({
     persona,
     arquetipoTitulo,
     baitTrigger,
+    baitFamily,
+    lastBaitFamily,
     slides,
     usageUpdate: {
       entries: [
         ...pruned.entries,
         ...slides.map((s) => ({ filename: s.filename, at })),
       ],
-      baits: baitTrigger
-        ? [...pruned.baits, { bait: baitTrigger, at }]
-        : pruned.baits,
+      baits: baitEntries,
     },
   };
 }

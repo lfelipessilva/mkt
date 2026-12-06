@@ -77,6 +77,8 @@ export interface GenerateCarouselCopyOptions {
   persona?: string;
   arquetipoTitulo: string;
   baitTrigger?: string | null;
+  baitFamily?: string | null;
+  lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
 }
 
@@ -106,6 +108,8 @@ export async function generateGeminiCopy({
   persona = "",
   arquetipoTitulo,
   baitTrigger,
+  baitFamily,
+  lastBaitFamily,
   slides,
 }: GenerateCarouselCopyOptions): Promise<GeneratedCarouselCopy> {
   if (!apiKey) throw new Error("GEMINI_API_KEY ausente");
@@ -125,6 +129,8 @@ export async function generateGeminiCopy({
     persona,
     arquetipoTitulo,
     baitTrigger,
+    baitFamily,
+    lastBaitFamily,
     slides: slides.map((s) => ({
       filename: s.filename,
       isListo: s.isListo,
@@ -173,6 +179,8 @@ export async function generateCarouselCopy(
       persona: options.persona,
       arquetipoTitulo: options.arquetipoTitulo,
       baitTrigger: options.baitTrigger,
+      baitFamily: options.baitFamily,
+      lastBaitFamily: options.lastBaitFamily,
       slides: options.slides,
     });
   }
