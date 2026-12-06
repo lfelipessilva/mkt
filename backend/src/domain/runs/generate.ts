@@ -307,6 +307,7 @@ export async function generateOneCarousel(
       account_role: selection.role,
       archetype_title: selection.arquetipoTitulo,
       bait_body: selection.baitTrigger,
+      bait_family: selection.baitFamily,
       tema: copy.tema_escolhido,
       legenda: copy.legenda_tiktok,
       status: "generated",

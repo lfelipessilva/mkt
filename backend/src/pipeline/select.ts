@@ -162,6 +162,50 @@ export function recentlyUsedBaits(usage?: UsageData | null): Set<string> {
   return new Set((usage?.baits || []).map((e) => e.bait));
 }
 
+/**
+ * Reconstrói o histórico de baits da conta a partir dos carrosséis já gerados.
+ *
+ * O `data/usage.json` foi aposentado na v2; a fonte de verdade passou a ser
+ * `carousel_runs`. Sem isso, `selectCarouselForAccount` chamava o seletor com
+ * `usage` vazio e tanto a família de intriga quanto o gatilho de mistério
+ * podiam repetir em posts seguidos.
+ */
+export async function loadBaitUsageForAccount(
+  accountId: string,
+  days: number,
+  poolInstance?: Pool
+): Promise<UsageData> {
+  const p = poolInstance || getPool();
+  const effectiveDays = Math.max(1, Math.floor(days));
+
+  const result = await p.query<{
+    bait_body: string | null;
+    bait_family: string | null;
+    at: Date | string;
+  }>(
+    `SELECT bait_body, bait_family, COALESCE(generated_at, created_at) AS at
+     FROM carousel_runs
+     WHERE account_id = $1
+       AND status <> 'failed'
+       AND COALESCE(generated_at, created_at) >= NOW() - ($2 * INTERVAL '1 day')
+     ORDER BY COALESCE(generated_at, created_at) ASC, created_at ASC
+     LIMIT 200`,
+    [accountId, effectiveDays]
+  );
+
+  const baits: BaitUsageEntry[] = [];
+  for (const row of result.rows) {
+    const at = new Date(row.at).toISOString();
+    if (row.bait_family) {
+      baits.push({ bait: `${INTRIGA_PREFIX}${row.bait_family}`, at });
+    }
+    if (row.bait_body) {
+      baits.push({ bait: row.bait_body, at });
+    }
+  }
+  return { entries: [], baits };
+}
+
 export function lastIntrigaBaitFamily(
   usage?: UsageData | null
 ): IntrigaFamily | null {
@@ -417,6 +461,15 @@ export async function selectCarouselForAccount(
     }
   }
 
+  let usage: UsageData | null | undefined = options.usage;
+  if (!usage) {
+    try {
+      usage = await loadBaitUsageForAccount(account.id, usageDays, p);
+    } catch {
+      usage = null;
+    }
+  }
+
   return selectCarousel({
     pool: p,
     role: account.role,
@@ -425,7 +478,7 @@ export async function selectCarouselForAccount(
     persona: account.persona,
     accountId: account.id,
     mediaRoot: options.mediaRoot,
-    usage: options.usage,
+    usage,
     usedFilenames,
     usageDays,
     randomCount: options.randomCount ?? options.aleatoriasCount,

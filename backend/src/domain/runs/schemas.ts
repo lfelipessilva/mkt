@@ -41,6 +41,7 @@ export const CarouselRunSchema = z.object({
   account_role: AccountRoleSchema,
   archetype_title: z.string().min(1),
   bait_body: z.string().nullable().optional(),
+  bait_family: z.string().nullable().optional(),
   tema: z.string().nullable().optional(),
   legenda: z.string(),
   status: RunStatusSchema.default("generating"),
@@ -63,6 +64,7 @@ export interface CreateCarouselRunInput {
   account_role: AccountRole;
   archetype_title: string;
   bait_body?: string | null;
+  bait_family?: string | null;
   tema?: string | null;
   legenda: string;
   status?: RunStatus;
