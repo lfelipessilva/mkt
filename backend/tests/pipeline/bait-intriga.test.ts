@@ -125,6 +125,31 @@ describe("pipeline: bait de intriga", () => {
     );
   });
 
+  it("sem biblioteca de sementes, cai para geração livre sem quebrar", async () => {
+    const selection = await selectCarousel({
+      pool: {} as any,
+      role: "single_woman",
+      archetypes: ["Título"],
+      baits: [],
+      randomCount: 3,
+      intrigaSeeds: null,
+      pools,
+    });
+
+    assert.ok(selection.baitFamily);
+    assert.equal(selection.baitSeed, null);
+    assert.ok(
+      selection.usageUpdate.baits.some(
+        (entry) => entry.bait === `intriga:${selection.baitFamily}`
+      )
+    );
+    assert.ok(
+      !selection.usageUpdate.baits.some((entry) =>
+        entry.bait.startsWith(`intriga:${selection.baitFamily}:`)
+      )
+    );
+  });
+
   it("selectCarousel sempre devolve exatamente um dos dois tipos de bait", async () => {
     const selection = await selectCarousel({
       pool: {} as any,

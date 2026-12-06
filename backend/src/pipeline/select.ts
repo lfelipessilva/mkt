@@ -488,7 +488,11 @@ export async function selectCarousel({
       : null;
   const lastBaitFamily = lastIntrigaBaitFamily(pruned);
   const baitFamily = baitTrigger ? null : pickIntrigaFamily(lastBaitFamily);
-  const seeds = baitFamily ? intrigaSeeds ?? loadIntrigaSeeds() : null;
+  const seeds = baitFamily
+    ? intrigaSeeds !== undefined
+      ? intrigaSeeds
+      : loadIntrigaSeeds()
+    : null;
   const baitSeed =
     baitFamily && seeds
       ? pickIntrigaSeed(baitFamily, recentlyUsedIntrigaSeeds(pruned), seeds)
