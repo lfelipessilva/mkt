@@ -6,6 +6,7 @@ import type {
   BaitItemInput,
   ContentScope,
 } from "./schemas.js";
+import type { IntrigaFamily } from "./families.js";
 
 export async function listBaits(
   scope?: ContentScope,
@@ -132,6 +133,65 @@ export async function replaceBaitsForScope(
   }
 
   return listBaits(scope, p);
+}
+
+export type IntrigaBaitUpsertStatus = "inserted" | "updated" | "existing";
+
+export interface IntrigaBaitUpsertResult {
+  id: string;
+  status: IntrigaBaitUpsertStatus;
+}
+
+/**
+ * Upsert pontual das sementes de intriga, sem tocar no resto do escopo.
+ *
+ * A chave é (scope = 'shared', body). Quando o body já existe:
+ * - mesma família → não faz nada;
+ * - família diferente (ou null) → atualiza apenas a família.
+ *
+ * Nunca deleta baits nem altera body/active de linhas existentes.
+ */
+export async function upsertIntrigaBait(
+  body: string,
+  family: IntrigaFamily,
+  poolInstance?: Pool
+): Promise<IntrigaBaitUpsertResult> {
+  const p = poolInstance || getPool();
+
+  const existing = await p.query<{ id: string; family: string | null }>(
+    `SELECT id, family FROM baits WHERE scope = $1 AND body = $2 LIMIT 1`,
+    ["shared", body]
+  );
+
+  if (!existing.rows[0]) {
+    const next = await p.query<{ next_sort_order: number | string }>(
+      `SELECT COALESCE(MAX(sort_order) + 1, 0) AS next_sort_order
+       FROM baits WHERE scope = $1`,
+      ["shared"]
+    );
+    const sortOrder = Number(next.rows[0]?.next_sort_order ?? 0);
+
+    const inserted = await p.query<{ id: string }>(
+      `INSERT INTO baits (id, scope, body, family, sort_order, active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, true, NOW(), NOW())
+       RETURNING id`,
+      [crypto.randomUUID(), "shared", body, family, sortOrder]
+    );
+
+    return { id: inserted.rows[0].id, status: "inserted" };
+  }
+
+  const row = existing.rows[0];
+
+  if (row.family !== family) {
+    await p.query(
+      `UPDATE baits SET family = $1, updated_at = NOW() WHERE id = $2`,
+      [family, row.id]
+    );
+    return { id: row.id, status: "updated" };
+  }
+
+  return { id: row.id, status: "existing" };
 }
 
 export async function deleteBait(

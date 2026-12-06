@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "db:migrate": "tsx src/shared/db/migrate.ts",
     "db:seed": "tsx scripts/seed-from-legacy.ts",
+    "db:seed:intriga": "tsx scripts/seed-intriga.ts",
     "media:scan": "tsx scripts/scan-media.ts",
     "test": "DATABASE_URL= NODE_ENV=test tsx --test --test-concurrency=1 \"tests/**/*.test.ts\""
   },
