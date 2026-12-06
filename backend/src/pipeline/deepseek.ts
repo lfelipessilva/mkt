@@ -13,6 +13,7 @@ export interface GenerateDeepSeekCopyOptions {
   arquetipoTitulo: string;
   baitTrigger?: string | null;
   baitFamily?: string | null;
+  baitSeed?: string | null;
   lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
   fetchFn?: typeof fetch;
@@ -27,6 +28,7 @@ export async function generateDeepSeekCopy({
   arquetipoTitulo,
   baitTrigger,
   baitFamily,
+  baitSeed,
   lastBaitFamily,
   slides,
   fetchFn = globalThis.fetch,
@@ -45,6 +47,7 @@ export async function generateDeepSeekCopy({
     arquetipoTitulo,
     baitTrigger,
     baitFamily,
+    baitSeed,
     lastBaitFamily,
     slides: slides.map((s) => ({
       filename: s.filename,

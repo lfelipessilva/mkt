@@ -42,6 +42,7 @@ export const CarouselRunSchema = z.object({
   archetype_title: z.string().min(1),
   bait_body: z.string().nullable().optional(),
   bait_family: z.string().nullable().optional(),
+  bait_seed: z.string().nullable().optional(),
   tema: z.string().nullable().optional(),
   legenda: z.string(),
   status: RunStatusSchema.default("generating"),
@@ -65,6 +66,7 @@ export interface CreateCarouselRunInput {
   archetype_title: string;
   bait_body?: string | null;
   bait_family?: string | null;
+  bait_seed?: string | null;
   tema?: string | null;
   legenda: string;
   status?: RunStatus;

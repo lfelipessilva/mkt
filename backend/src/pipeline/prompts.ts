@@ -18,6 +18,7 @@ HIERARQUIA DE REGRAS (SIGA NESTA ORDEM):
 4. BAIT (1 SLIDE ALEATÓRIO):
    - Se vier TEMA DO BAIT (mistério): escolha o slide aleatório que fizer MAIS SENTIDO com o tema do bait e encaixe de forma natural e misteriosa, sem explicar o que é e sem juntar dois assuntos nada a ver na mesma frase. O bait deve ser o único assunto daquele slide; nunca misture o bait com finanças ou compras na mesma frase. Se NÃO vier TEMA DO BAIT (mistério), não invente um mistério.
    - Se vier FAMÍLIA DE INTRIGA: escolha o slide cujo tema_visual melhor sustenta a família e escreva ali uma linha de intriga. A frase não fecha com a imagem e deixa uma pergunta óbvia sem resposta. O comentário é a pessoa tentando fechar essa lacuna.
+   - Se vier SEMENTE DE REFERÊNCIA junto com a família: parta daquela linha e ajuste ao cômodo/cena da foto, mantendo o mesmo tipo de afirmação; não copie palavra por palavra se não couber na imagem.
    - O bait de intriga é o único assunto daquele slide. Não pode ser afirmação sobre o app, promessa de benefício, explicação, pedido pra pesquisar nem emoji. Não repita a família do post anterior.
    - Se não vier TEMA DO BAIT nem FAMÍLIA DE INTRIGA, não invente bait.
 5. TOM E FORMATO:
@@ -93,6 +94,7 @@ export interface BuildUserPromptOptions {
   arquetipoTitulo: string;
   baitTrigger?: string | null;
   baitFamily?: string | null;
+  baitSeed?: string | null;
   lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
 }
@@ -102,6 +104,7 @@ export function buildUserPrompt({
   arquetipoTitulo,
   baitTrigger,
   baitFamily,
+  baitSeed,
   lastBaitFamily,
   slides,
 }: BuildUserPromptOptions): string {
@@ -122,7 +125,10 @@ export function buildUserPrompt({
     const previous = lastBaitFamily
       ? ` NÃO use a família "${lastBaitFamily}" do post anterior.`
       : "";
-    baitLine = `FAMÍLIA DE INTRIGA DESTE POST: ${baitFamily}. Escolha o slide cujo tema_visual melhor sustenta essa família e escreva o bait ali.${previous}`;
+    const seed = baitSeed
+      ? ` SEMENTE DE REFERÊNCIA: "${baitSeed}". Parta desta linha e ajuste ao cômodo/cena da foto, mantendo o mesmo tipo de afirmação; não copie palavra por palavra se não couber na imagem.`
+      : "";
+    baitLine = `FAMÍLIA DE INTRIGA DESTE POST: ${baitFamily}. Escolha o slide cujo tema_visual melhor sustenta essa família e escreva o bait ali.${previous}${seed}`;
   } else {
     baitLine = `SEM BAIT NESTE POST: não cite truques misteriosos nem peça pra pesquisar nada.`;
   }

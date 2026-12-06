@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import { getPool } from "../shared/db/client.js";
 import { AppError } from "../shared/errors.js";
@@ -49,6 +51,80 @@ export const INTRIGA_FAMILIES = [
 export type IntrigaFamily = (typeof INTRIGA_FAMILIES)[number];
 
 const INTRIGA_PREFIX = "intriga:";
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+
+export type IntrigaSeeds = Partial<Record<IntrigaFamily, string[]>>;
+
+/**
+ * Biblioteca curada de sementes de intriga. Lida do mesmo `config/` usado pelo
+ * seed de `baits.json` (`CONFIG_DIR` ou `config/` na raiz do repo).
+ *
+ * Arquivo ausente, inválido ou vazio devolve `null`: o seletor cai para a
+ * geração livre e nada quebra.
+ */
+export function loadIntrigaSeeds(configDir?: string): IntrigaSeeds | null {
+  const dir = configDir || process.env.CONFIG_DIR || resolve(MODULE_DIR, "../../../config");
+  const file = join(dir, "intriga.json");
+  if (!existsSync(file)) return null;
+
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+
+    const seeds: IntrigaSeeds = {};
+    for (const family of INTRIGA_FAMILIES) {
+      const list = (raw as Record<string, unknown>)[family];
+      if (!Array.isArray(list)) continue;
+
+      const valid = [
+        ...new Set(
+          list
+            .filter((item): item is string => typeof item === "string")
+            .map((item) => item.trim())
+            .filter(Boolean)
+        ),
+      ];
+      if (valid.length > 0) seeds[family] = valid;
+    }
+
+    return Object.keys(seeds).length > 0 ? seeds : null;
+  } catch {
+    return null;
+  }
+}
+
+export function intrigaSeedKey(family: IntrigaFamily, seed: string): string {
+  const hash = createHash("sha1")
+    .update(`${family}:${seed}`)
+    .digest("hex")
+    .slice(0, 10);
+  return `${family}:${hash}`;
+}
+
+export function recentlyUsedIntrigaSeeds(usage?: UsageData | null): Set<string> {
+  const used = new Set<string>();
+  for (const entry of usage?.baits || []) {
+    if (!entry.bait.startsWith(INTRIGA_PREFIX)) continue;
+    const parts = entry.bait.slice(INTRIGA_PREFIX.length).split(":");
+    if (parts.length >= 2 && parts[0] && parts[1]) {
+      used.add(`${parts[0]}:${parts[1]}`);
+    }
+  }
+  return used;
+}
+
+export function pickIntrigaSeed(
+  family: IntrigaFamily,
+  usedSeeds: Set<string>,
+  seeds: IntrigaSeeds
+): string | null {
+  const list = seeds[family] || [];
+  if (list.length === 0) return null;
+  const free = list.filter(
+    (seed) => !usedSeeds.has(intrigaSeedKey(family, seed))
+  );
+  return pickRandom(free.length ? free : list) ?? null;
+}
 
 export interface MediaImage {
   filename: string;
@@ -86,6 +162,8 @@ export interface CarouselSelection {
   baitTrigger: string | null;
   /** Bait de intriga gerado pelo modelo, quando não há mistério neste post. */
   baitFamily: IntrigaFamily | null;
+  /** Semente curada da família, quando `config/intriga.json` está disponível. */
+  baitSeed: string | null;
   /** Família usada no post anterior da conta, para o prompt não repetir. */
   lastBaitFamily: IntrigaFamily | null;
   slides: SlideSelection[];
@@ -109,6 +187,7 @@ export interface SelectCarouselInput {
   randomCount?: number;
   aleatoriasCount?: number;
   now?: number;
+  intrigaSeeds?: IntrigaSeeds | null;
   pools?: {
     cover?: MediaImage[];
     random?: MediaImage[];
@@ -181,9 +260,10 @@ export async function loadBaitUsageForAccount(
   const result = await p.query<{
     bait_body: string | null;
     bait_family: string | null;
+    bait_seed: string | null;
     at: Date | string;
   }>(
-    `SELECT bait_body, bait_family, COALESCE(generated_at, created_at) AS at
+    `SELECT bait_body, bait_family, bait_seed, COALESCE(generated_at, created_at) AS at
      FROM carousel_runs
      WHERE account_id = $1
        AND status <> 'failed'
@@ -198,6 +278,15 @@ export async function loadBaitUsageForAccount(
     const at = new Date(row.at).toISOString();
     if (row.bait_family) {
       baits.push({ bait: `${INTRIGA_PREFIX}${row.bait_family}`, at });
+      if (row.bait_seed) {
+        baits.push({
+          bait: `${INTRIGA_PREFIX}${intrigaSeedKey(
+            row.bait_family as IntrigaFamily,
+            row.bait_seed
+          )}`,
+          at,
+        });
+      }
     }
     if (row.bait_body) {
       baits.push({ bait: row.bait_body, at });
@@ -213,7 +302,7 @@ export function lastIntrigaBaitFamily(
   for (let i = entries.length - 1; i >= 0; i--) {
     const bait = entries[i].bait;
     if (!bait.startsWith(INTRIGA_PREFIX)) continue;
-    const family = bait.slice(INTRIGA_PREFIX.length) as IntrigaFamily;
+    const family = bait.slice(INTRIGA_PREFIX.length).split(":")[0] as IntrigaFamily;
     if ((INTRIGA_FAMILIES as readonly string[]).includes(family)) return family;
   }
   return null;
@@ -290,6 +379,7 @@ export async function selectCarousel({
   randomCount,
   aleatoriasCount,
   now = Date.now(),
+  intrigaSeeds,
   pools,
 }: SelectCarouselInput): Promise<CarouselSelection> {
   if (!AccountRoleSchema.safeParse(role).success) {
@@ -398,11 +488,25 @@ export async function selectCarousel({
       : null;
   const lastBaitFamily = lastIntrigaBaitFamily(pruned);
   const baitFamily = baitTrigger ? null : pickIntrigaFamily(lastBaitFamily);
+  const seeds = baitFamily ? intrigaSeeds ?? loadIntrigaSeeds() : null;
+  const baitSeed =
+    baitFamily && seeds
+      ? pickIntrigaSeed(baitFamily, recentlyUsedIntrigaSeeds(pruned), seeds)
+      : null;
   const at = new Date(now).toISOString();
 
   const baitEntries = [...pruned.baits];
-  if (baitTrigger) baitEntries.push({ bait: baitTrigger, at });
-  else if (baitFamily) baitEntries.push(intrigaUsageEntry(baitFamily, at));
+  if (baitTrigger) {
+    baitEntries.push({ bait: baitTrigger, at });
+  } else if (baitFamily) {
+    baitEntries.push(intrigaUsageEntry(baitFamily, at));
+    if (baitSeed) {
+      baitEntries.push({
+        bait: `${INTRIGA_PREFIX}${intrigaSeedKey(baitFamily, baitSeed)}`,
+        at,
+      });
+    }
+  }
 
   return {
     role,
@@ -411,6 +515,7 @@ export async function selectCarousel({
     arquetipoTitulo,
     baitTrigger,
     baitFamily,
+    baitSeed,
     lastBaitFamily,
     slides,
     usageUpdate: {

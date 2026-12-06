@@ -1,10 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
 import {
   INTRIGA_FAMILIES,
   PRIMARY_INTRIGA_FAMILIES,
+  intrigaSeedKey,
   lastIntrigaBaitFamily,
+  loadIntrigaSeeds,
   pickIntrigaFamily,
+  pickIntrigaSeed,
+  recentlyUsedIntrigaSeeds,
   selectCarousel,
   type UsageData,
 } from "../../src/pipeline/select.js";
@@ -32,6 +38,37 @@ function usageWithFamily(family: string, at: string): UsageData {
 }
 
 describe("pipeline: bait de intriga", () => {
+  it("carrega as 8 famílias com 14 sementes cada de config/intriga.json", () => {
+    const seeds = loadIntrigaSeeds();
+    assert.ok(seeds);
+    assert.deepEqual(Object.keys(seeds).sort(), [...INTRIGA_FAMILIES].sort());
+    for (const family of INTRIGA_FAMILIES) {
+      assert.equal(seeds[family]?.length, 14, `${family} deveria ter 14 sementes`);
+    }
+    assert.equal(loadIntrigaSeeds(path.join(os.tmpdir(), "sem-intriga-aqui")), null);
+  });
+
+  it("toda família sorteada recebe uma semente da própria família", () => {
+    const seeds = loadIntrigaSeeds()!;
+    for (const family of INTRIGA_FAMILIES) {
+      const seed = pickIntrigaSeed(family, new Set(), seeds);
+      assert.ok(seed, `${family} sem semente`);
+      assert.ok(seeds[family]!.includes(seed!), `${family} pegou semente de outra família`);
+    }
+  });
+
+  it("semente recente não repete enquanto houver alternativa na família", () => {
+    const seeds = loadIntrigaSeeds()!;
+    const family = "tempo";
+    const first = seeds[family]![0];
+    const used = new Set([intrigaSeedKey(family, first)]);
+    const picked = pickIntrigaSeed(family, used, seeds);
+
+    assert.ok(picked);
+    assert.notEqual(picked, first);
+    assert.equal(recentlyUsedIntrigaSeeds({ baits: [{ bait: `intriga:${family}:abc123`, at: "" }] }).size, 1);
+  });
+
   it("encontra a última família de intriga e ignora mistérios", () => {
     const usage = usageWithFamily("tempo", "2025-01-02T00:00:00.000Z");
     assert.equal(lastIntrigaBaitFamily(usage), "tempo");
@@ -77,9 +114,15 @@ describe("pipeline: bait de intriga", () => {
     assert.equal(selection.lastBaitFamily, "tempo");
     assert.ok(selection.baitFamily);
     assert.notEqual(selection.baitFamily, "tempo");
+    assert.ok(selection.baitSeed);
 
-    const lastUsage = selection.usageUpdate.baits.at(-1);
-    assert.equal(lastUsage?.bait, `intriga:${selection.baitFamily}`);
+    const usedBaits = selection.usageUpdate.baits.map((entry) => entry.bait);
+    assert.ok(usedBaits.includes(`intriga:${selection.baitFamily}`));
+    assert.ok(
+      usedBaits.includes(
+        `intriga:${intrigaSeedKey(selection.baitFamily!, selection.baitSeed!)}`
+      )
+    );
   });
 
   it("selectCarousel sempre devolve exatamente um dos dois tipos de bait", async () => {

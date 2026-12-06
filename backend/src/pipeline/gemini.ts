@@ -78,6 +78,7 @@ export interface GenerateCarouselCopyOptions {
   arquetipoTitulo: string;
   baitTrigger?: string | null;
   baitFamily?: string | null;
+  baitSeed?: string | null;
   lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
 }
@@ -109,6 +110,7 @@ export async function generateGeminiCopy({
   arquetipoTitulo,
   baitTrigger,
   baitFamily,
+  baitSeed,
   lastBaitFamily,
   slides,
 }: GenerateCarouselCopyOptions): Promise<GeneratedCarouselCopy> {
@@ -130,6 +132,7 @@ export async function generateGeminiCopy({
     arquetipoTitulo,
     baitTrigger,
     baitFamily,
+    baitSeed,
     lastBaitFamily,
     slides: slides.map((s) => ({
       filename: s.filename,
@@ -180,6 +183,7 @@ export async function generateCarouselCopy(
       arquetipoTitulo: options.arquetipoTitulo,
       baitTrigger: options.baitTrigger,
       baitFamily: options.baitFamily,
+      baitSeed: options.baitSeed,
       lastBaitFamily: options.lastBaitFamily,
       slides: options.slides,
     });

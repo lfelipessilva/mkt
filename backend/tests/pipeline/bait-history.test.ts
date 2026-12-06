@@ -10,7 +10,9 @@ import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
 import { upsertMediaAsset } from "../../src/domain/media/store.js";
 import { createCarouselRun } from "../../src/domain/runs/store.js";
 import {
+  intrigaSeedKey,
   loadBaitUsageForAccount,
+  loadIntrigaSeeds,
   selectCarouselForAccount,
 } from "../../src/pipeline/select.js";
 
@@ -90,24 +92,36 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
   async function insertRun(input: {
     baitBody?: string | null;
     baitFamily?: string | null;
+    baitSeed?: string | null;
     minutesAgo: number;
   }): Promise<void> {
     await pool.query(
       `INSERT INTO carousel_runs
-         (account_id, account_role, archetype_title, bait_body, bait_family, legenda, status, created_at)
-       VALUES ($1, 'single_woman', 'Título base', $2, $3, 'legenda', 'generated', NOW() - ($4 * INTERVAL '1 minute'))`,
-      [accountId, input.baitBody ?? null, input.baitFamily ?? null, input.minutesAgo]
+         (account_id, account_role, archetype_title, bait_body, bait_family, bait_seed, legenda, status, created_at)
+       VALUES ($1, 'single_woman', 'Título base', $2, $3, $4, 'legenda', 'generated', NOW() - ($5 * INTERVAL '1 minute'))`,
+      [
+        accountId,
+        input.baitBody ?? null,
+        input.baitFamily ?? null,
+        input.baitSeed ?? null,
+        input.minutesAgo,
+      ]
     );
   }
 
   it("carrega o histórico de baits do post anterior a partir de carousel_runs", async () => {
-    await insertRun({ baitFamily: "tempo", minutesAgo: 10 });
+    const seed = "essa cozinha ficou pronta em 1 fim de semana";
+    await insertRun({ baitFamily: "tempo", baitSeed: seed, minutesAgo: 10 });
     await insertRun({ baitBody: "a regra do primeiro gole", minutesAgo: 5 });
 
     const usage = await loadBaitUsageForAccount(accountId, 7, pool);
     assert.deepEqual(
       (usage.baits || []).map((entry) => entry.bait),
-      ["intriga:tempo", "a regra do primeiro gole"]
+      [
+        "intriga:tempo",
+        `intriga:${intrigaSeedKey("tempo", seed)}`,
+        "a regra do primeiro gole",
+      ]
     );
   });
 
@@ -121,6 +135,10 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
     assert.equal(selection.lastBaitFamily, "tempo");
     assert.ok(selection.baitFamily);
     assert.notEqual(selection.baitFamily, "tempo");
+    assert.ok(selection.baitSeed);
+    assert.ok(
+      loadIntrigaSeeds()![selection.baitFamily!]!.includes(selection.baitSeed!)
+    );
   });
 
   it("post N+1 não repete o gatilho de mistério usado no post N", async () => {
@@ -156,6 +174,7 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
         account_role: "single_woman",
         archetype_title: "Título base",
         bait_family: "contradicao",
+        bait_seed: "isso aqui era um depósito até março",
         legenda: "legenda",
         status: "generated",
       },
@@ -163,9 +182,17 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
     );
 
     assert.equal(run.bait_family, "contradicao");
+    assert.equal(run.bait_seed, "isso aqui era um depósito até março");
     const usage = await loadBaitUsageForAccount(accountId, 7, pool);
     assert.ok(
       (usage.baits || []).some((entry) => entry.bait === "intriga:contradicao")
+    );
+    assert.ok(
+      (usage.baits || []).some(
+        (entry) =>
+          entry.bait ===
+          `intriga:${intrigaSeedKey("contradicao", "isso aqui era um depósito até março")}`
+      )
     );
   });
 });

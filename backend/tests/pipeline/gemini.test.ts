@@ -89,12 +89,15 @@ describe("pipeline: gemini & prompts", () => {
       persona: "Mulher sozinha",
       arquetipoTitulo: "Como arrumar a cozinha",
       baitFamily: "tempo",
+      baitSeed: "essa cozinha ficou pronta em 1 fim de semana",
       lastBaitFamily: "contradicao",
       slides: [{ filename: "cozinha_organizada_01.jpg" }],
     });
 
     assert.ok(prompt.includes("FAMÍLIA DE INTRIGA DESTE POST: tempo"));
     assert.ok(prompt.includes('NÃO use a família "contradicao" do post anterior'));
+    assert.ok(prompt.includes('SEMENTE DE REFERÊNCIA: "essa cozinha ficou pronta em 1 fim de semana"'));
+    assert.ok(prompt.includes("Parta desta linha e ajuste ao cômodo/cena da foto"));
     assert.ok(prompt.includes('tema_visual="cozinha organizada"'));
   });
 
