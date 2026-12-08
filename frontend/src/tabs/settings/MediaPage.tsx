@@ -469,7 +469,7 @@ export function MediaPage(): React.JSX.Element {
             />
             <CheckboxField
               label="Nomear com IA em segundo plano"
-              description="Enfileira para o Gemini Vision nomear em português (2x ao dia), sem travar o envio."
+              description="Enfileira para a IA do OpenCode nomear em português (2x ao dia), sem travar o envio."
               checked={autoName}
               disabled={uploading}
               onChange={(e) => setAutoName(e.target.checked)}
@@ -577,7 +577,7 @@ export function MediaPage(): React.JSX.Element {
                   {asset.ai_name_status === "pending" && (
                     <span
                       className="inline-flex w-fit items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
-                      title="Será renomeada pelo Gemini na próxima execução do worker"
+                      title="Será renomeada pela IA do OpenCode na próxima execução do worker"
                     >
                       <Sparkles className="h-2.5 w-2.5" />
                       IA na fila

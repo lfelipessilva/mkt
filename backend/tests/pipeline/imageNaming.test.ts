@@ -5,8 +5,19 @@ import {
   fallbackImageSlug,
   generateImageName,
   toImageSlug,
-  type ImageNameModel,
+  type OpenCodeChatFn,
 } from "../../src/pipeline/imageNaming.js";
+import { OPENCODE_DEFAULT_MODEL } from "../../src/pipeline/opencode.js";
+
+function fakeChat(slug: string): OpenCodeChatFn {
+  return async () => ({ content: slug, model: OPENCODE_DEFAULT_MODEL });
+}
+
+function failingChat(message = "modelo offline"): OpenCodeChatFn {
+  return async () => {
+    throw new Error(message);
+  };
+}
 
 describe("image naming", () => {
   it("sanitizes accents, punctuation and spaces into a slug", () => {
@@ -14,7 +25,10 @@ describe("image naming", () => {
       toImageSlug("  Homem selfie no elevador, estilo!  "),
       "homem_selfie_no_elevador_estilo"
     );
-    assert.equal(toImageSlug("`casal_cozinha_café_manhã.jpg`"), "casal_cozinha_cafe_manha");
+    assert.equal(
+      toImageSlug("`casal_cozinha_café_manhã.jpg`"),
+      "casal_cozinha_cafe_manha"
+    );
     assert.equal(toImageSlug("nome: mulher no mercado"), "mulher_no_mercado");
   });
 
@@ -37,23 +51,13 @@ describe("image naming", () => {
   });
 
   it("uses the AI slug when the model responds", async () => {
-    const model: ImageNameModel = {
-      async generateContent() {
-        return {
-          response: {
-            text: () => "Homem Selfie Elevador Estilo",
-          },
-        };
-      },
-    };
-
     const result = await generateImageName({
       buffer: Buffer.from("fake-image"),
       mimeType: "image/jpeg",
       scope: "single_man",
       category: "cover",
       originalFilename: "foto.jpg",
-      modelClient: model,
+      chatFn: fakeChat("Homem Selfie Elevador Estilo"),
     });
 
     assert.deepEqual(result, {
@@ -62,25 +66,45 @@ describe("image naming", () => {
     });
   });
 
-  it("falls back safely when the model fails", async () => {
-    const model: ImageNameModel = {
-      async generateContent() {
-        throw new Error("gemini offline");
-      },
+  it("sends the image as an image_url data URL to the shared client", async () => {
+    let received: Parameters<OpenCodeChatFn>[0] | undefined;
+    const chatFn: OpenCodeChatFn = async (options) => {
+      received = options;
+      return { content: "mulher mercado carrinho", model: OPENCODE_DEFAULT_MODEL };
     };
 
+    await generateImageName({
+      buffer: Buffer.from("fake-image"),
+      mimeType: "image/webp",
+      scope: "single_woman",
+      category: "random",
+      originalFilename: "foto.webp",
+      chatFn,
+    });
+
+    const content = received?.messages[0].content;
+    assert.ok(Array.isArray(content));
+    assert.deepEqual(content[1], {
+      type: "image_url",
+      image_url: {
+        url: `data:image/webp;base64,${Buffer.from("fake-image").toString("base64")}`,
+      },
+    });
+  });
+
+  it("falls back safely when the model fails", async () => {
     const result = await generateImageName({
       buffer: Buffer.from("fake-image"),
       mimeType: "image/jpeg",
       scope: "single_woman",
       category: "cover",
       originalFilename: "minha foto.png",
-      modelClient: model,
+      chatFn: failingChat(),
     });
 
     assert.equal(result.slug, "minha_foto");
     assert.equal(result.usedAI, false);
-    assert.match(result.error ?? "", /gemini offline/);
+    assert.match(result.error ?? "", /modelo offline/);
   });
 
   it("falls back when no API key is configured", async () => {
@@ -91,10 +115,11 @@ describe("image naming", () => {
       category: "random",
       originalFilename: "cafe.jpg",
       apiKey: "",
+      env: {},
     });
 
     assert.equal(result.slug, "cafe");
     assert.equal(result.usedAI, false);
-    assert.match(result.error ?? "", /GEMINI_API_KEY/);
+    assert.match(result.error ?? "", /OPENCODE_API_KEY/);
   });
 });

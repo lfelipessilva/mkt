@@ -278,7 +278,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
     });
   });
 
-  describe("Step 2: Port render + gemini from legacy run.js; single iteration", () => {
+  describe("Step 2: Port render from legacy run.js; single iteration", () => {
     it("renders slide jpeg images when skipRender is false and writes them to output", async () => {
       const run = await generateOneCarousel({
         accountId: "acc_woman_elegante",

@@ -14,10 +14,8 @@ services:
       - PORT=4002
       - DATABASE_URL=${DATABASE_URL:-postgres://postgres:m0f21wwlba2zbwo2j8dn@config.luislab.xyz:6969/personal?sslmode=disable}
       - API_KEY=${API_KEY:-dev-token}
-      - AI_PROVIDER=${AI_PROVIDER:-deepseek}
-      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
-      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - OPENCODE_API_KEY=${OPENCODE_API_KEY}
+      - OPENCODE_MODEL=${OPENCODE_MODEL:-deepseek-v4.1-flash}
+      - OPENCODE_BASE_URL=${OPENCODE_BASE_URL:-https://opencode.ai/inference/openai/v1}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
