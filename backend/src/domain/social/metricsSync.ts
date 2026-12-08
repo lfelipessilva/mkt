@@ -1,6 +1,11 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { getSocialPublisherProvider } from "./factory.js";
+import {
+  normalizeSocialPlatform,
+  platformFromAccountMetadata,
+  resolveProviderForPost,
+} from "./routing.js";
 import type { SocialPublisherProvider } from "./types.js";
 
 export interface SyncTikTokMetricsResult {
@@ -33,11 +38,14 @@ export async function syncTikTokMetricsDailyJob(
 
   try {
     const candidatePostsRes = await p.query(
-      `SELECT tp.id, tp.run_id, tp.external_post_id, tp.published_at, acc.zernio_api_key
+      `SELECT tp.id, tp.run_id, tp.external_post_id, tp.published_at,
+              tp.provider AS post_provider, tp.platform,
+              acc.zernio_api_key, acc.social_provider, acc.external_account_id,
+              acc.social_account_metadata
        FROM tiktok_posts tp
        JOIN carousel_runs cr ON cr.id = tp.run_id
        LEFT JOIN accounts acc ON acc.id = cr.account_id
-       WHERE tp.provider = 'zernio'
+       WHERE tp.provider IN ('zernio', 'postforme')
          AND tp.external_post_id IS NOT NULL
          AND tp.publish_status = 'published'
          AND tp.published_at IS NOT NULL
@@ -47,12 +55,27 @@ export async function syncTikTokMetricsDailyJob(
     for (const post of candidatePostsRes.rows) {
       postsChecked++;
       try {
+        const providerName = resolveProviderForPost(
+          post.post_provider,
+          post.social_provider
+        );
         const postProvider =
           providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: post.zernio_api_key?.trim() || undefined,
+          getSocialPublisherProvider(providerName, {
+            apiKey:
+              providerName === "zernio"
+                ? post.zernio_api_key?.trim() || undefined
+                : undefined,
           });
-        const metrics = await postProvider.getPostMetrics(post.external_post_id);
+        const metrics = await postProvider.getPostMetrics(
+          post.external_post_id,
+          {
+            externalAccountId: post.external_account_id ?? undefined,
+            platform:
+              normalizeSocialPlatform(post.platform) ??
+              platformFromAccountMetadata(post.social_account_metadata),
+          }
+        );
         if (!metrics) {
           continue;
         }
@@ -68,6 +91,8 @@ export async function syncTikTokMetricsDailyJob(
                  comments = $3,
                  shares = $4,
                  saves = $5,
+                 reach = COALESCE($8, reach),
+                 profile_visits = COALESCE($9, profile_visits),
                  video_url = COALESCE(video_url, $7),
                  updated_at = NOW()
              WHERE id = $6`,
@@ -79,12 +104,14 @@ export async function syncTikTokMetricsDailyJob(
               metrics.saves ?? 0,
               post.id,
               metrics.postUrl ?? null,
+              metrics.reach ?? null,
+              metrics.profileVisits ?? null,
             ]
           );
 
           await client.query(
-            `INSERT INTO tiktok_metrics (tiktok_post_id, views, likes, comments, shares, saves, synced_at)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+            `INSERT INTO tiktok_metrics (tiktok_post_id, views, likes, comments, shares, saves, reach, profile_visits, synced_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
             [
               post.id,
               metrics.views,
@@ -92,6 +119,8 @@ export async function syncTikTokMetricsDailyJob(
               metrics.comments,
               metrics.shares,
               metrics.saves ?? 0,
+              metrics.reach ?? 0,
+              metrics.profileVisits ?? 0,
             ]
           );
 

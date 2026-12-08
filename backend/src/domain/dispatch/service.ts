@@ -16,6 +16,10 @@ import { getCarouselRun, updateCarouselRun } from "../runs/store.js";
 import { getAccount } from "../accounts/store.js";
 import { getSocialPublisherProvider } from "../social/factory.js";
 import { resolveCarouselSlidePublicUrls } from "../social/urls.js";
+import {
+  platformFromAccountMetadata,
+  resolveProviderForAccount,
+} from "../social/routing.js";
 import type { SocialPublisherProvider } from "../social/types.js";
 import { safeResolveMediaPath } from "../media/paths.js";
 import type {
@@ -182,6 +186,8 @@ export async function dispatchCarouselRun(
   let webhookUrl: string | undefined;
   let requestPayload: any;
   let account: any = null;
+  let socialProviderName: "zernio" | "postforme" = "zernio";
+  let socialPlatform: "tiktok" | "instagram" | undefined;
 
   if (options.channel === "telegram") {
     chatId = options.telegramChatId || process.env.TELEGRAM_CHAT_ID;
@@ -230,6 +236,9 @@ export async function dispatchCarouselRun(
       );
     }
 
+    socialProviderName = resolveProviderForAccount(account);
+    socialPlatform = platformFromAccountMetadata(account.social_account_metadata);
+
     const imageUrls = await resolveCarouselSlidePublicUrls(run);
 
     requestPayload = {
@@ -239,6 +248,8 @@ export async function dispatchCarouselRun(
       image_urls: imageUrls,
       legenda: run.legenda,
       channel: options.channel,
+      social_provider: socialProviderName,
+      platform: socialPlatform ?? null,
     };
   } else {
     throw new AppError(
@@ -317,13 +328,16 @@ export async function dispatchCarouselRun(
         body: parsedBody,
       };
     } else if (options.channel === "zernio" || options.channel === "social") {
-      const accountKey = account?.zernio_api_key?.trim() || undefined;
+      const accountKey =
+        socialProviderName === "zernio"
+          ? account?.zernio_api_key?.trim() || undefined
+          : undefined;
       const provider =
         options.socialPublisherProvider ||
         customSocialPublisherProvider ||
         (options.socialPublisherFactory
-          ? options.socialPublisherFactory("zernio", { apiKey: accountKey })
-          : getSocialPublisherProvider("zernio", { apiKey: accountKey }));
+          ? options.socialPublisherFactory(socialProviderName, { apiKey: accountKey })
+          : getSocialPublisherProvider(socialProviderName, { apiKey: accountKey }));
 
       const publishRes = await provider.publishPost({
         internalPostId: run.id,
@@ -334,40 +348,54 @@ export async function dispatchCarouselRun(
           imageUrls: requestPayload.image_urls,
         },
         publishMode: "immediate",
+        targets: [
+          {
+            externalAccountId: requestPayload.external_account_id,
+            platform: socialPlatform,
+          },
+        ],
       });
 
       responsePayload = publishRes;
       publishedImmediately = publishRes.status === "published";
-
-      const providerName = "zernio";
 
       await p.query(
         `INSERT INTO tiktok_posts (
           run_id,
           tracking_mode,
           provider,
+          platform,
           external_post_id,
           publish_status,
           raw_response,
+          video_url,
           published_at,
           updated_at
         )
-        VALUES ($1, 'api', $2, $3, $4, $5, $6, NOW())
+        VALUES ($1, 'api', $2, $3, $4, $5, $6, $7, $8, NOW())
         ON CONFLICT (run_id) DO UPDATE SET
           tracking_mode = 'api',
           provider = EXCLUDED.provider,
+          platform = COALESCE(EXCLUDED.platform, tiktok_posts.platform),
           external_post_id = EXCLUDED.external_post_id,
           publish_status = EXCLUDED.publish_status,
           raw_response = EXCLUDED.raw_response,
+          video_url = COALESCE(EXCLUDED.video_url, tiktok_posts.video_url),
           published_at = COALESCE(EXCLUDED.published_at, tiktok_posts.published_at),
           updated_at = NOW()`,
         [
           run.id,
-          providerName,
+          socialProviderName,
+          socialPlatform ?? null,
           publishRes.externalPostId,
           publishRes.status,
           JSON.stringify(publishRes.rawResponse || {}),
-          publishRes.publishedAt ? new Date(publishRes.publishedAt) : (publishRes.status === "published" ? new Date() : null),
+          publishRes.postUrl ?? null,
+          publishRes.publishedAt
+            ? new Date(publishRes.publishedAt)
+            : publishRes.status === "published"
+              ? new Date()
+              : null,
         ]
       );
 

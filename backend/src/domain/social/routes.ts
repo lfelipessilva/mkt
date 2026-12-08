@@ -1,260 +1,125 @@
 import type { FastifyPluginAsync } from "fastify";
-import type { Pool } from "pg";
-import { getPool } from "../../shared/db/client.js";
+import { AppError } from "../../shared/errors.js";
 import { getSocialPublisherProvider } from "./factory.js";
 import { ZernioPublisherAdapter } from "./providers/zernio.js";
-import { listAccounts, upsertAccount } from "../accounts/store.js";
-import type { SocialPublisherProvider, SocialAccount } from "./types.js";
+import {
+  syncSocialAccounts,
+  setCustomSocialProvider,
+  getCustomSocialProvider,
+} from "./accountsSync.js";
+import { normalizeSocialPlatform } from "./routing.js";
+import type { SocialPlatform, SocialProviderType } from "./types.js";
 
-let customProvider: SocialPublisherProvider | null = null;
+export { syncSocialAccounts, setCustomSocialProvider };
+export type { SyncAccountsResult } from "./accountsSync.js";
 
-export function setCustomSocialProvider(provider: SocialPublisherProvider | null): void {
-  customProvider = provider;
+interface AuthUrlCapable {
+  getAuthUrl(input: {
+    platform: SocialPlatform;
+    externalId?: string;
+    redirectUrl?: string;
+    forceReauth?: boolean;
+  }): Promise<string>;
 }
 
-export interface SyncAccountsResult {
-  synced: number;
-  matched: number;
-  created: number;
-  accounts: Array<{
-    id: string;
-    persona: string;
-    external_account_id: string | null;
-    social_provider: string | null;
-    username?: string;
-  }>;
-  errors?: string[];
-}
-
-function maskKey(key: string): string {
-  if (key.length <= 4) return "****";
-  return `****${key.slice(-4)}`;
-}
-
-/**
- * Collects channels from every configured Zernio API key. Each account may
- * carry its own `zernio_api_key`, so pulling account information must query all
- * of them (plus the global `ZERNIO_API_KEY` fallback), not just one.
- */
-async function listAllProvisionedChannels(
-  existingAccounts: Array<{ zernio_api_key?: string | null }>
-): Promise<{
-  channels: SocialAccount[];
-  keyByExternalId: Map<string, string>;
-  errors: string[];
-}> {
-  const channelMap = new Map<string, SocialAccount>();
-  const keyByExternalId = new Map<string, string>();
-  const errors: string[] = [];
-
-  const collect = async (provider: SocialPublisherProvider, persistKey?: string) => {
-    const list = await provider.listConnectedAccounts();
-    for (const channel of list) {
-      if (!channel.externalAccountId || channelMap.has(channel.externalAccountId)) continue;
-      channelMap.set(channel.externalAccountId, channel);
-      if (persistKey) keyByExternalId.set(channel.externalAccountId, persistKey);
-    }
-  };
-
-  const accountKeys = new Set<string>();
-  for (const acc of existingAccounts) {
-    const key = acc.zernio_api_key?.trim();
-    if (key) accountKeys.add(key);
-  }
-  const envKey = process.env.ZERNIO_API_KEY?.trim();
-
-  const keysToQuery = new Set<string>(accountKeys);
-  if (envKey) keysToQuery.add(envKey);
-
-  if (keysToQuery.size === 0) {
-    // No per-account key and no global key: let the default provider report
-    // the missing configuration as before.
-    await collect(getSocialPublisherProvider());
-    return { channels: [...channelMap.values()], keyByExternalId, errors };
-  }
-
-  for (const key of keysToQuery) {
-    try {
-      await collect(
-        getSocialPublisherProvider("zernio", { apiKey: key }),
-        accountKeys.has(key) ? key : undefined
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      errors.push(`Chave ${maskKey(key)}: ${message}`);
-    }
-  }
-
-  return { channels: [...channelMap.values()], keyByExternalId, errors };
-}
-
-/**
- * Sync accounts from social publisher provider (e.g. Buffer).
- * Matches connected channels to local accounts by handle/persona or id.
- */
-export async function syncSocialAccounts(
-  poolInstance?: Pool,
-  providerInstance?: SocialPublisherProvider
-): Promise<SyncAccountsResult> {
-  const p = poolInstance || getPool();
-  const existingAccounts = await listAccounts(p);
-
-  let channels: SocialAccount[];
-  let keyByExternalId = new Map<string, string>();
-  let syncErrors: string[] = [];
-
-  if (providerInstance) {
-    channels = await providerInstance.listConnectedAccounts();
-  } else if (customProvider) {
-    channels = await customProvider.listConnectedAccounts();
-  } else {
-    const collected = await listAllProvisionedChannels(existingAccounts);
-    channels = collected.channels;
-    keyByExternalId = collected.keyByExternalId;
-    syncErrors = collected.errors;
-  }
-
-  const matchedAccounts: Array<{
-    id: string;
-    persona: string;
-    external_account_id: string | null;
-    social_provider: string | null;
-    username?: string;
-  }> = [];
-
-  let matchedCount = 0;
-  let createdCount = 0;
-  const matchedChannelIds = new Set<string>();
-
-  for (const acc of existingAccounts) {
-    // Attempt match by username, persona, or id (case-insensitive substring or equality)
-    const matchedChannel = channels.find((ch) => {
-      const cleanUsername = (ch.username || "").replace(/^@/, "").toLowerCase().trim();
-      const cleanId = acc.id.toLowerCase().trim();
-      const cleanPersona = (acc.persona || "").toLowerCase().trim();
-      const cleanDisplay = (acc.display_name || "").toLowerCase().trim();
-
-      if (!cleanUsername) return false;
-
-      return (
-        cleanId === cleanUsername ||
-        cleanPersona.includes(cleanUsername) ||
-        cleanUsername.includes(cleanId) ||
-        (cleanDisplay && cleanDisplay.includes(cleanUsername))
-      );
-    });
-
-    if (matchedChannel) {
-      matchedChannelIds.add(matchedChannel.externalAccountId);
-      const channelKey = keyByExternalId.get(matchedChannel.externalAccountId);
-      await p.query(
-        `UPDATE accounts
-         SET external_account_id = $1,
-             social_provider = $2,
-             social_account_metadata = jsonb_set(
-               COALESCE(social_account_metadata, '{}'::jsonb),
-               '{channel_username}',
-               $3::jsonb
-             ),
-             zernio_api_key = COALESCE(zernio_api_key, $5),
-             updated_at = NOW()
-         WHERE id = $4`,
-        [
-          matchedChannel.externalAccountId,
-          matchedChannel.provider,
-          JSON.stringify(matchedChannel.username),
-          acc.id,
-          channelKey ?? null,
-        ]
-      );
-
-      matchedAccounts.push({
-        id: acc.id,
-        persona: acc.persona,
-        external_account_id: matchedChannel.externalAccountId,
-        social_provider: matchedChannel.provider,
-        username: matchedChannel.username,
-      });
-      matchedCount++;
-    } else {
-      matchedAccounts.push({
-        id: acc.id,
-        persona: acc.persona,
-        external_account_id: acc.external_account_id ?? null,
-        social_provider: acc.social_provider ?? null,
-      });
-    }
-  }
-
-  // Auto-import channels not matched with any existing account
-  for (const ch of channels) {
-    if (!matchedChannelIds.has(ch.externalAccountId)) {
-      const channelName = (ch as { name?: string }).name || ch.username;
-      const cleanId = (ch.username || channelName)
-        .replace(/^@/, "")
-        .replace(/[^a-zA-Z0-9_.-]/g, "_")
-        .toLowerCase()
-        .trim();
-
-      const channelKey = keyByExternalId.get(ch.externalAccountId);
-
-      await upsertAccount(
-        {
-          id: cleanId,
-          display_name: channelName || cleanId,
-          role: "single_woman",
-          persona: `Conta importada via Zernio (${ch.username || channelName})`,
-          enabled: true,
-          social_provider: ch.provider,
-          external_account_id: ch.externalAccountId,
-          social_account_metadata: {
-            channel_username: ch.username,
-          },
-          zernio_api_key: channelKey ?? null,
-        },
-        p
-      );
-
-      matchedAccounts.push({
-        id: cleanId,
-        persona: `Conta importada via Zernio (${ch.username || channelName})`,
-        external_account_id: ch.externalAccountId,
-        social_provider: ch.provider,
-        username: ch.username,
-      });
-      createdCount++;
-    }
-  }
-
-  return {
-    synced: channels.length,
-    matched: matchedCount,
-    created: createdCount,
-    accounts: matchedAccounts,
-    ...(syncErrors.length > 0 ? { errors: syncErrors } : {}),
-  };
+function hasAuthUrl(provider: unknown): provider is AuthUrlCapable {
+  return (
+    typeof provider === "object" &&
+    provider !== null &&
+    typeof (provider as AuthUrlCapable).getAuthUrl === "function"
+  );
 }
 
 export const socialRoutes: FastifyPluginAsync = async (app) => {
-  app.post("/accounts/sync", async (_request, reply) => {
-    const result = await syncSocialAccounts();
+  // POST /api/v1/social/accounts/sync?provider=zernio|postforme
+  app.post("/accounts/sync", async (request, reply) => {
+    const query = (request.query || {}) as { provider?: string };
+    const rawProvider = query.provider?.trim().toLowerCase();
+    if (
+      rawProvider &&
+      rawProvider !== "zernio" &&
+      rawProvider !== "postforme"
+    ) {
+      throw new AppError(
+        `Unsupported social provider: ${rawProvider}`,
+        400,
+        "unsupported_provider"
+      );
+    }
+
+    const result = await syncSocialAccounts(
+      undefined,
+      undefined,
+      rawProvider ? { provider: rawProvider as SocialProviderType } : {}
+    );
     return reply.send(result);
   });
 
+  // GET /api/v1/social/connect/tiktok (Zernio)
   app.get("/connect/tiktok", async (_request, reply) => {
-    const provider = customProvider || getSocialPublisherProvider();
+    const provider = getSocialPublisherProvider();
     if (!(provider instanceof ZernioPublisherAdapter)) {
       return reply.code(400).send({ error: "connect is only available for zernio" });
     }
     const authUrl = await provider.getTikTokConnectUrl();
     return reply.send({ authUrl });
   });
+
+  // GET /api/v1/social/connect/postforme/:platform?accountId=&redirectUrl=
+  // Generates the OAuth URL for a new Post for Me connection. When accountId
+  // is given it is sent as external_id, so the connected account can be linked
+  // back to the local account by the sync.
+  app.get("/connect/postforme/:platform", async (request, reply) => {
+    const { platform } = request.params as { platform: string };
+    const normalized = normalizeSocialPlatform(platform);
+    if (!normalized) {
+      throw new AppError(
+        `Unsupported platform: ${platform}. Use tiktok or instagram`,
+        400,
+        "unsupported_platform"
+      );
+    }
+
+    const query = (request.query || {}) as {
+      accountId?: string;
+      redirectUrl?: string;
+      forceReauth?: string;
+    };
+
+    const provider =
+      (hasAuthUrl(getCustomSocialProvider()) && getCustomSocialProvider()) ||
+      getSocialPublisherProvider("postforme");
+    if (!hasAuthUrl(provider)) {
+      throw new AppError(
+        "Post for Me provider does not support auth URL generation",
+        400,
+        "unsupported_provider"
+      );
+    }
+
+    const authUrl = await provider.getAuthUrl({
+      platform: normalized,
+      ...(query.accountId?.trim()
+        ? { externalId: query.accountId.trim() }
+        : {}),
+      ...(query.redirectUrl?.trim() || process.env.POSTFORME_REDIRECT_URL?.trim()
+        ? {
+            redirectUrl:
+              query.redirectUrl?.trim() ||
+              process.env.POSTFORME_REDIRECT_URL?.trim(),
+          }
+        : {}),
+      ...(query.forceReauth === "true" ? { forceReauth: true } : {}),
+    });
+
+    return reply.send({ authUrl, provider: "postforme", platform: normalized });
+  });
 };
 
 export const socialWebhookRoutes: FastifyPluginAsync = async (app) => {
   // POST /api/v1/webhooks/social/postforme
   app.post("/social/postforme", async (request, reply) => {
-    app.log.info({ body: request.body }, "Post for Me webhook received (Phase 2 stub)");
+    app.log.info({ body: request.body }, "Post for Me webhook received");
     return reply.send({ ok: true, acknowledged: true });
   });
 };

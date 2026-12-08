@@ -443,4 +443,70 @@ describe("Task 5: Dispatch Service Integration with Social Publisher", { timeout
     assert.equal(res.event.status, "sent");
     assert.equal(res.run.status, "published");
   });
+
+  it("routes a Post for Me account to the postforme provider and records its platform", async () => {
+    await pool.query(
+      `INSERT INTO accounts (id, persona, role, enabled, external_account_id, social_provider, social_account_metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [
+        "acc_postforme_dispatch",
+        "Conta Post for Me",
+        "single_woman",
+        true,
+        "spc_pfm_1",
+        "postforme",
+        JSON.stringify({ platform: "instagram" }),
+      ]
+    );
+    const runId = await createSampleRun({ accountId: "acc_postforme_dispatch" });
+
+    let capturedProvider: string | undefined;
+    let capturedRequest: PublishPostRequest | null = null;
+    const mockProvider: SocialPublisherProvider = {
+      providerName: "postforme",
+      async listConnectedAccounts() {
+        return [];
+      },
+      async publishPost(request: PublishPostRequest): Promise<PublishPostResponse> {
+        capturedRequest = request;
+        return {
+          externalPostId: "sp_pfm_post_1",
+          status: "queued",
+          rawResponse: { id: "sp_pfm_post_1", status: "scheduled" },
+        };
+      },
+      async getPostStatus(id: string) {
+        return { externalPostId: id, status: "queued", rawResponse: {} };
+      },
+      async getPostMetrics(id: string) {
+        return null;
+      },
+    };
+
+    const res = await dispatchCarouselRun({
+      runId,
+      channel: "social",
+      pool,
+      socialPublisherFactory: (providerName) => {
+        capturedProvider = providerName;
+        return mockProvider;
+      },
+    } as any);
+
+    assert.equal(capturedProvider, "postforme");
+    assert.ok(capturedRequest);
+    assert.equal((capturedRequest as PublishPostRequest).externalAccountId, "spc_pfm_1");
+    assert.deepEqual((capturedRequest as PublishPostRequest).targets, [
+      { externalAccountId: "spc_pfm_1", platform: "instagram" },
+    ]);
+    assert.equal(res.event.status, "sent");
+
+    const postRes = await pool.query(
+      `SELECT provider, platform, external_post_id FROM tiktok_posts WHERE run_id = $1`,
+      [runId]
+    );
+    assert.equal(postRes.rows[0].provider, "postforme");
+    assert.equal(postRes.rows[0].platform, "instagram");
+    assert.equal(postRes.rows[0].external_post_id, "sp_pfm_post_1");
+  });
 });

@@ -143,19 +143,6 @@ export async function executeSlot(
 
   // 2. Resolve channel
   const channel = resolvePlannedChannel(account);
-  if (channel === "social") {
-    await updateSlot(
-      slot.id,
-      {
-        channel: "social",
-        status: "skipped",
-        last_error: "provider não suportado nesta fase",
-        finished_at: now,
-      },
-      pool
-    );
-    return;
-  }
 
   if (slot.channel !== channel) {
     await updateSlot(slot.id, { channel }, pool);
@@ -312,7 +299,7 @@ export async function executeSlot(
     return;
   }
 
-  if (channel === "zernio") {
+  if (channel === "zernio" || channel === "social") {
     const dispatchFn: DispatchCarouselFn =
       options.dispatchFn ||
       (async (opts) =>
@@ -326,7 +313,7 @@ export async function executeSlot(
     try {
       const result = await dispatchFn({
         runId: run.id,
-        channel: "zernio",
+        channel,
         triggeredBy: "auto_schedule",
         pool,
       });
@@ -335,14 +322,14 @@ export async function executeSlot(
         const reason =
           result.event.response_payload?.error ||
           result.event.response_payload?.message ||
-          "falha no dispatch zernio";
+          `falha no dispatch ${channel}`;
         throw new Error(reason);
       }
 
       await updateSlot(
         slot.id,
         {
-          channel: "zernio",
+          channel,
           status: "done",
           finished_at: now,
         },
