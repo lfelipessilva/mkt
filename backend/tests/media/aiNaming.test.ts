@@ -20,23 +20,18 @@ import {
   listPendingAiNameAssets,
 } from "../../src/domain/media/store.js";
 import { namePendingMediaJob } from "../../src/domain/media/aiNaming.js";
-import type { ImageNameModel } from "../../src/pipeline/imageNaming.js";
+import type { OpenCodeChatFn } from "../../src/pipeline/imageNaming.js";
+import { OPENCODE_DEFAULT_MODEL } from "../../src/pipeline/opencode.js";
 
 const { Pool } = pg;
 
-function fakeModel(slug: string): ImageNameModel {
-  return {
-    async generateContent() {
-      return { response: { text: () => slug } };
-    },
-  };
+function fakeChat(slug: string): OpenCodeChatFn {
+  return async () => ({ content: slug, model: OPENCODE_DEFAULT_MODEL });
 }
 
-function failingModel(message = "gemini offline"): ImageNameModel {
-  return {
-    async generateContent() {
-      throw new Error(message);
-    },
+function failingChat(message = "modelo offline"): OpenCodeChatFn {
+  return async () => {
+    throw new Error(message);
   };
 }
 
@@ -78,7 +73,7 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     assert.equal(result.rows.length, 4);
   });
 
-  it("renames the Silo object and DB row after Gemini returns a slug", async () => {
+  it("renames the Silo object and DB row after the model returns a slug", async () => {
     const oldPath = "media/single_man/cover/IMG_1234.jpg";
     const content = Buffer.from("fake-image-bytes");
     await uploadMediaToSilo(oldPath, content, "image/jpeg");
@@ -97,7 +92,7 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     const result = await namePendingMediaJob({
       pool,
       apiKey: "test-key",
-      modelClient: fakeModel("Homem Selfie Elevador Estilo"),
+      chatFn: fakeChat("Homem Selfie Elevador Estilo"),
       limit: 10,
       pauseMs: 0,
     });
@@ -138,7 +133,7 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     assert.equal(moved.toString(), content.toString());
   });
 
-  it("marks as named without renaming when Gemini returns the current slug", async () => {
+  it("marks as named without renaming when the model returns the current slug", async () => {
     const path = "media/single_woman/cover/mulher_mercado.jpg";
     await uploadMediaToSilo(path, Buffer.from("fake"), "image/jpeg");
     await upsertMediaAsset(
@@ -155,7 +150,7 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     const result = await namePendingMediaJob({
       pool,
       apiKey: "test-key",
-      modelClient: fakeModel("mulher mercado"),
+      chatFn: fakeChat("mulher mercado"),
       pauseMs: 0,
     });
 
@@ -184,7 +179,7 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     const result = await namePendingMediaJob({
       pool,
       apiKey: "test-key",
-      modelClient: failingModel(),
+      chatFn: failingChat(),
       pauseMs: 0,
       maxAttempts: 2,
     });
@@ -195,13 +190,13 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     assert.equal(asset?.filename, "casal_foto.jpg");
     assert.equal(asset?.ai_name_status, "pending");
     assert.equal(asset?.ai_name_attempts, 1);
-    assert.match(asset?.ai_name_error ?? "", /gemini offline/);
+    assert.match(asset?.ai_name_error ?? "", /modelo offline/);
 
     // Max attempts reached: the asset leaves the pending queue.
     const second = await namePendingMediaJob({
       pool,
       apiKey: "test-key",
-      modelClient: failingModel(),
+      chatFn: failingChat(),
       pauseMs: 0,
       maxAttempts: 2,
     });
@@ -238,21 +233,21 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     const result = await namePendingMediaJob({
       pool,
       apiKey: "test-key",
-      modelClient: fakeModel("nao deveria rodar"),
+      chatFn: fakeChat("nao deveria rodar"),
       pauseMs: 0,
     });
 
     assert.equal(result.processed, 0);
   });
 
-  it("skips the whole job when Gemini is not configured", async () => {
+  it("skips the whole job when OpenCode is not configured", async () => {
     const result = await namePendingMediaJob({
       pool,
       apiKey: "",
       pauseMs: 0,
     });
 
-    assert.match(result.skippedReason ?? "", /GEMINI_API_KEY/);
+    assert.match(result.skippedReason ?? "", /OPENCODE_API_KEY/);
     assert.equal(result.processed, 0);
   });
 });

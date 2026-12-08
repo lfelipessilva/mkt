@@ -193,7 +193,7 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
     }
 
     // Ingest is deliberately fast: the image is stored with a safe fallback
-    // name and queued for the background Gemini naming worker.
+    // name and queued for the background OpenCode naming worker.
     const fallbackBase = fallbackImageSlug(sanitizedFilename);
     const filename = await uniqueMediaFilename(
       scope,

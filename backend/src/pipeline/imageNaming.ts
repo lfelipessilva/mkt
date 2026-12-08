@@ -1,11 +1,17 @@
 import path from "node:path";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  imageContentPart,
+  openCodeChat,
+  type OpenCodeChatOptions,
+  type OpenCodeChatResult,
+  type OpenCodeMessage,
+} from "./opencode.js";
 
 const MAX_SLUG_LENGTH = 64;
 
-export interface ImageNameModel {
-  generateContent(parts: unknown[]): Promise<{ response: { text(): string } }>;
-}
+export type OpenCodeChatFn = (
+  options: OpenCodeChatOptions
+) => Promise<OpenCodeChatResult>;
 
 export interface GenerateImageNameOptions {
   buffer: Buffer;
@@ -15,7 +21,11 @@ export interface GenerateImageNameOptions {
   originalFilename: string;
   apiKey?: string;
   model?: string;
-  modelClient?: ImageNameModel;
+  baseURL?: string;
+  fetchFn?: typeof fetch;
+  sleepFn?: (ms: number) => Promise<void>;
+  env?: NodeJS.ProcessEnv;
+  chatFn?: OpenCodeChatFn;
 }
 
 export interface GeneratedImageName {
@@ -81,75 +91,63 @@ Não use extensão, pontuação, números, emojis, aspas ou explicações.`;
 }
 
 /**
- * Asks Gemini Vision for a descriptive filename slug. Never throws: on any
- * failure it returns a safe slug derived from the original filename so the
- * upload can continue.
+ * Builds the multimodal payload: the naming instruction plus the image as an
+ * OpenAI-compatible `image_url` data URL (base64).
+ */
+export function buildImageNameMessages(options: {
+  buffer: Buffer;
+  mimeType: string;
+  scope: string;
+  category: string;
+}): OpenCodeMessage[] {
+  return [
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: buildImageNamePrompt(options.scope, options.category),
+        },
+        imageContentPart(options.buffer, options.mimeType),
+      ],
+    },
+  ];
+}
+
+/**
+ * Asks the OpenCode model for a descriptive filename slug. Never throws: on
+ * any failure it returns a safe slug derived from the original filename so the
+ * upload can continue and the queue can record the error.
  */
 export async function generateImageName(
   options: GenerateImageNameOptions
 ): Promise<GeneratedImageName> {
   const fallback = fallbackImageSlug(options.originalFilename);
-  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
 
-  if (!apiKey && !options.modelClient) {
+  try {
+    const chatFn = options.chatFn ?? openCodeChat;
+    const { content } = await chatFn({
+      messages: buildImageNameMessages(options),
+      apiKey: options.apiKey,
+      model: options.model,
+      baseURL: options.baseURL,
+      fetchFn: options.fetchFn,
+      sleepFn: options.sleepFn,
+      env: options.env,
+      temperature: 0.2,
+    });
+
+    const slug = toImageSlug(content);
+    if (!slug) {
+      throw new Error("IA retornou um nome vazio");
+    }
+
+    return { slug, usedAI: true };
+  } catch (err) {
     return {
       slug: fallback,
       usedAI: false,
-      error: "GEMINI_API_KEY ausente",
+      error: err instanceof Error ? err.message : String(err),
     };
   }
-
-  const model =
-    options.modelClient ??
-    new GoogleGenerativeAI(apiKey).getGenerativeModel({
-      model:
-        options.model ??
-        process.env.GEMINI_VISION_MODEL ??
-        process.env.GEMINI_MODEL ??
-        "gemini-2.5-flash",
-    });
-
-  const mimeType =
-    options.mimeType === "image/jpg" ? "image/jpeg" : options.mimeType;
-  const maxAttempts = 3;
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      const result = await model.generateContent([
-        {
-          inlineData: {
-            data: options.buffer.toString("base64"),
-            mimeType,
-          },
-        },
-        { text: buildImageNamePrompt(options.scope, options.category) },
-      ]);
-
-      const slug = toImageSlug(result.response.text());
-      if (!slug) {
-        throw new Error("IA retornou um nome vazio");
-      }
-
-      return { slug, usedAI: true };
-    } catch (err) {
-      lastError = err;
-      const status = (err as { status?: number })?.status;
-      const retriable = status === 429 || status === 500 || status === 503;
-      if (retriable && attempt < maxAttempts - 1) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, 2000 * (attempt + 1))
-        );
-        continue;
-      }
-      break;
-    }
-  }
-
-  return {
-    slug: fallback,
-    usedAI: false,
-    error:
-      lastError instanceof Error ? lastError.message : String(lastError),
-  };
 }
