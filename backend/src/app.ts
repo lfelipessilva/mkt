@@ -15,6 +15,7 @@ import { tiktokRoutes } from "./domain/tiktok/routes.js";
 import { settingsRoutes } from "./domain/settings/routes.js";
 import { socialRoutes, socialWebhookRoutes } from "./domain/social/routes.js";
 import { automationRoutes } from "./domain/automation/routes.js";
+import { commentsRoutes } from "./domain/comments/routes.js";
 
 function resolveFrontendDist(): string | null {
   const candidateDirs = [
@@ -103,6 +104,7 @@ export function buildApp(): FastifyInstance {
       v1.register(settingsRoutes, { prefix: "/settings" });
       v1.register(socialRoutes, { prefix: "/social" });
       v1.register(automationRoutes, { prefix: "/automation" });
+      v1.register(commentsRoutes, { prefix: "/comments" });
     },
     { prefix: "/api/v1" }
   );

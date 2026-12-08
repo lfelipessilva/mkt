@@ -5,6 +5,7 @@ import { runAutomationTick } from "./domain/automation/ticker.js";
 import { namePendingMediaJob } from "./domain/media/aiNaming.js";
 import { pollPendingPostsJob } from "./domain/social/polling.js";
 import { syncTikTokMetricsDailyJob } from "./domain/social/metricsSync.js";
+import { pollCommentInboxJob } from "./domain/comments/polling.js";
 import type { SocialPublisherProvider } from "./domain/social/types.js";
 
 export interface CronConfig {
@@ -13,6 +14,7 @@ export interface CronConfig {
   pollingSchedule?: string;
   metricsSchedule?: string;
   mediaNamingSchedule?: string;
+  commentsSchedule?: string;
   timezone?: string;
   pool?: Pool;
   socialPublisherProvider?: SocialPublisherProvider;
@@ -24,6 +26,7 @@ export interface RunningCronTasks {
   pollingTask: ScheduledTask;
   metricsTask: ScheduledTask;
   mediaNamingTask: ScheduledTask;
+  commentsTask: ScheduledTask;
   stop: () => void;
 }
 
@@ -64,6 +67,10 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     options.mediaNamingSchedule ||
     process.env.MEDIA_NAMING_CRON_SCHEDULE ||
     "0 3,15 * * *";
+  const commentsSchedule =
+    options.commentsSchedule ||
+    process.env.COMMENTS_CRON_SCHEDULE ||
+    "*/5 * * * *";
   const timezone = options.timezone || process.env.TZ || "America/Sao_Paulo";
   const pool = options.pool || getPool();
 
@@ -80,6 +87,9 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     throw new Error(
       `MEDIA_NAMING_CRON_SCHEDULE inválido: ${mediaNamingSchedule}`
     );
+  }
+  if (!cron.validate(commentsSchedule)) {
+    throw new Error(`COMMENTS_CRON_SCHEDULE inválido: ${commentsSchedule}`);
   }
 
   const automationTask = cron.schedule(
@@ -137,16 +147,35 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     { timezone }
   );
 
+  const commentsTask = cron.schedule(
+    commentsSchedule,
+    async () => {
+      try {
+        const result = await pollCommentInboxJob({ pool });
+        if (result.newComments > 0 || result.failures.length > 0) {
+          console.log(
+            `[cron:comments] posts=${result.postsSeen} new=${result.newComments} notified=${result.notified} failures=${result.failures.length}`
+          );
+        }
+      } catch (e: any) {
+        console.error("[cron:comments]", e.message);
+      }
+    },
+    { timezone }
+  );
+
   const runningTasks: RunningCronTasks = {
     automationTask,
     pollingTask,
     metricsTask,
     mediaNamingTask,
+    commentsTask,
     stop: () => {
       automationTask.stop();
       pollingTask.stop();
       metricsTask.stop();
       mediaNamingTask.stop();
+      commentsTask.stop();
     },
   };
 
@@ -158,6 +187,7 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     pollingTask.stop();
     metricsTask.stop();
     mediaNamingTask.stop();
+    commentsTask.stop();
   };
 
   // Boot calls recover + one tick

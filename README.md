@@ -101,6 +101,18 @@ O fluxo de envio para o Buffer pode operar em modo manual ou com aprovação int
 - **Publicação Manual no Painel (Galeria):** Na tela de Galeria de Carrosséis, o botão **"Publicar no Buffer"** permite o envio direto para a fila do Buffer para contas com canal TikTok vinculado, exibindo modal de confirmação e atualizando o status do item após o despacho bem-sucedido.
 
 
+## Comentários (Comments API do Zernio)
+
+Inbox unificado para ler e responder comentários dos posts do TikTok das contas conectadas ao zernio.
+
+- **Painel:** aba **Comentários** (`/comentarios`) lista os posts com comentários de todas as contas (conta, post, total, último comentário e quantos são novos), abre a thread, permite responder (com rascunho sugerido pela IA), curtir, ocultar e fixar/desafixar o comentário de CTA.
+- **Rascunho com IA:** usa o cliente único do OpenCode Console (`OPENCODE_API_KEY`, modelo `deepseek-v4.1-flash`). O Luís aprova ou edita o texto antes de enviar; se a IA falhar, o campo de resposta continua livre.
+- **Telegram:** o poller avisa quando um post recebe comentário novo em qualquer conta, com o link do post e o atalho para a thread no painel.
+- **Polling:** a lista do zernio é cacheada por até 10 minutos; `COMMENTS_CRON_SCHEDULE` (padrão `*/5 * * * *`) controla a verificação. O webhook `comment.received` não é necessário.
+- **TikTok:** contas conectadas pelo app de desenvolvedor retornam `PLATFORM_LIMITATION`; o painel mostra "Reconecte esta conta no zernio para liberar comentários".
+
+Endpoints (Bearer token, sob `/api/v1/comments`): `GET /`, `GET /posts/:postId?accountId=`, `POST /posts/:postId/reply`, `POST|DELETE /posts/:postId/:commentId/pin`, `POST|DELETE .../like`, `POST|DELETE .../hide`, `POST /posts/:postId/seen` e `POST /draft`.
+
 ## Estrutura de Mídia e Silo (MinIO)
 
 As mídias são organizadas por escopo e categoria exclusivamente no bucket `media` do Silo:

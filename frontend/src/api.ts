@@ -23,6 +23,9 @@ import type {
   TikTokSyncRun,
   AppSettings,
   AutomationSchedule,
+  CommentInboxList,
+  CommentThread,
+  CommentDraftResult,
 } from "./types";
 
 export {
@@ -521,6 +524,158 @@ export async function getAutomationSchedule(
       : optionsOrSignal?.signal;
   return apiFetch<AutomationSchedule>(`/automation/schedule${query}`, {
     signal,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Comentários (Comments API do Zernio)
+// ---------------------------------------------------------------------------
+
+export interface GetCommentPostsFilters {
+  accountId?: string;
+  enrich?: boolean;
+}
+
+export async function getCommentPosts(
+  filters: GetCommentPostsFilters = {}
+): Promise<CommentInboxList> {
+  const params = new URLSearchParams();
+  if (filters.accountId && filters.accountId !== "all") {
+    params.set("accountId", filters.accountId);
+  }
+  if (filters.enrich === false) params.set("enrich", "false");
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return apiFetch<CommentInboxList>(`/comments${query}`);
+}
+
+export interface GetCommentThreadOptions {
+  limit?: number;
+  cursor?: string;
+  commentId?: string;
+}
+
+export async function getCommentThread(
+  accountId: string,
+  postId: string,
+  options: GetCommentThreadOptions = {}
+): Promise<CommentThread> {
+  const params = new URLSearchParams({ accountId });
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.cursor) params.set("cursor", options.cursor);
+  if (options.commentId) params.set("commentId", options.commentId);
+  return apiFetch<CommentThread>(
+    `/comments/posts/${encodeURIComponent(postId)}?${params.toString()}`
+  );
+}
+
+export interface ReplyCommentInput {
+  accountId: string;
+  postId: string;
+  message: string;
+  commentId?: string;
+}
+
+export async function replyComment(
+  input: ReplyCommentInput
+): Promise<{ ok: boolean; commentId?: string; isReply?: boolean }> {
+  return apiFetch<{ ok: boolean; commentId?: string; isReply?: boolean }>(
+    `/comments/posts/${encodeURIComponent(input.postId)}/reply`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        accountId: input.accountId,
+        message: input.message,
+        ...(input.commentId ? { commentId: input.commentId } : {}),
+      }),
+    }
+  );
+}
+
+export interface CommentActionInput {
+  accountId: string;
+  postId: string;
+  commentId: string;
+}
+
+export async function pinComment(
+  input: CommentActionInput & { pinned: boolean }
+): Promise<{ ok: boolean; pinned: boolean }> {
+  const base = `/comments/posts/${encodeURIComponent(input.postId)}/${encodeURIComponent(input.commentId)}/pin`;
+  return apiFetch<{ ok: boolean; pinned: boolean }>(
+    input.pinned
+      ? base
+      : `${base}?accountId=${encodeURIComponent(input.accountId)}`,
+    {
+      method: input.pinned ? "POST" : "DELETE",
+      ...(input.pinned
+        ? { body: JSON.stringify({ accountId: input.accountId }) }
+        : {}),
+    }
+  );
+}
+
+export async function likeComment(
+  input: CommentActionInput & { liked: boolean }
+): Promise<{ ok: boolean; liked: boolean }> {
+  const base = `/comments/posts/${encodeURIComponent(input.postId)}/${encodeURIComponent(input.commentId)}/like`;
+  return apiFetch<{ ok: boolean; liked: boolean }>(
+    input.liked
+      ? base
+      : `${base}?accountId=${encodeURIComponent(input.accountId)}`,
+    {
+      method: input.liked ? "POST" : "DELETE",
+      ...(input.liked
+        ? { body: JSON.stringify({ accountId: input.accountId }) }
+        : {}),
+    }
+  );
+}
+
+export async function hideComment(
+  input: CommentActionInput & { hidden: boolean }
+): Promise<{ ok: boolean; hidden: boolean }> {
+  const base = `/comments/posts/${encodeURIComponent(input.postId)}/${encodeURIComponent(input.commentId)}/hide`;
+  return apiFetch<{ ok: boolean; hidden: boolean }>(
+    input.hidden
+      ? base
+      : `${base}?accountId=${encodeURIComponent(input.accountId)}`,
+    {
+      method: input.hidden ? "POST" : "DELETE",
+      ...(input.hidden
+        ? { body: JSON.stringify({ accountId: input.accountId }) }
+        : {}),
+    }
+  );
+}
+
+export async function markCommentThreadSeen(input: {
+  accountId: string;
+  postId: string;
+  commentCount?: number;
+}): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(
+    `/comments/posts/${encodeURIComponent(input.postId)}/seen`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        accountId: input.accountId,
+        ...(input.commentCount !== undefined
+          ? { commentCount: input.commentCount }
+          : {}),
+      }),
+    }
+  );
+}
+
+export async function draftCommentReply(input: {
+  accountId: string;
+  postId: string;
+  commentId?: string;
+  postContent?: string;
+}): Promise<CommentDraftResult> {
+  return apiFetch<CommentDraftResult>("/comments/draft", {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 

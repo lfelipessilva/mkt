@@ -7,6 +7,7 @@ import { AccountsPage } from "./tabs/settings/AccountsPage";
 import { TextsPage } from "./tabs/settings/TextsPage";
 import { MediaPage } from "./tabs/settings/MediaPage";
 import { GalleryPage } from "./tabs/GalleryPage";
+import { CommentsPage } from "./tabs/CommentsPage";
 import { PerformancePage } from "./tabs/PerformancePage";
 import { IntegrationsPage } from "./tabs/IntegrationsPage";
 import { Menu, Users } from "lucide-react";
@@ -16,6 +17,7 @@ import {
   buildTabUrl,
   parseDeepLinkParams,
   resolveLocation,
+  type CommentFocus,
   type ResolvedLocation,
 } from "./navigation";
 
@@ -24,6 +26,7 @@ export { parseDeepLinkParams };
 const TAB_TITLES: Record<NavTab, string> = {
   desempenho: "Desempenho de Carrosséis",
   galeria: "Galeria de Carrosséis",
+  comentarios: "Comentários do TikTok",
   contas: "Configuração de Contas",
   textos: "Biblioteca de Textos",
   midias: "Biblioteca de Mídias",
@@ -46,6 +49,9 @@ function ShellContent(): React.JSX.Element {
   const [focusedRunId, setFocusedRunId] = useState<string | undefined>(
     initialLocation.runId
   );
+  const [commentFocus, setCommentFocus] = useState<CommentFocus | undefined>(
+    initialLocation.comment
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const { selectedAccountId, selectedAccount } = useAccount();
@@ -53,6 +59,7 @@ function ShellContent(): React.JSX.Element {
   const applyLocation = useCallback((location: ResolvedLocation) => {
     setCurrentTab(location.tab);
     setFocusedRunId(location.runId);
+    setCommentFocus(location.comment);
   }, []);
 
   // Normalize the initial URL (e.g. `/` -> `/desempenho`, legacy
@@ -80,6 +87,7 @@ function ShellContent(): React.JSX.Element {
   const navigateToTab = useCallback((tab: NavTab) => {
     setCurrentTab(tab);
     setFocusedRunId(undefined);
+    setCommentFocus(undefined);
 
     if (typeof window === "undefined") return;
     const url = buildTabUrl(tab);
@@ -173,6 +181,8 @@ function ShellContent(): React.JSX.Element {
             <PerformancePage />
           ) : currentTab === "galeria" ? (
             <GalleryPage focusedRunId={focusedRunId} />
+          ) : currentTab === "comentarios" ? (
+            <CommentsPage focus={commentFocus} />
           ) : currentTab === "contas" ? (
             <AccountsPage />
           ) : currentTab === "textos" ? (

@@ -6,6 +6,7 @@ import { TAB_PATHS } from "../navigation";
 import {
   TrendingUp,
   Image as GalleryIcon,
+  MessageSquare,
   Users,
   FileText,
   FolderArchive,
@@ -39,6 +40,12 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "desempenho", label: "Desempenho", icon: TrendingUp },
       { id: "galeria", label: "Galeria", icon: GalleryIcon },
+      {
+        id: "comentarios",
+        label: "Comentários",
+        sublabel: "inbox TikTok",
+        icon: MessageSquare,
+      },
     ],
   },
   {
