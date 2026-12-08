@@ -2,6 +2,11 @@ import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { getSocialPublisherProvider } from "./factory.js";
 import { resolveCarouselSlidePublicUrls } from "./urls.js";
+import {
+  normalizeSocialPlatform,
+  platformFromAccountMetadata,
+  resolveProviderForPost,
+} from "./routing.js";
 import { getCarouselRun } from "../runs/store.js";
 import type { SocialPublisherProvider } from "./types.js";
 import {
@@ -77,8 +82,9 @@ export async function pollPendingPostsJob(
   try {
     const pendingPostsRes = await p.query(
       `SELECT tp.id, tp.run_id, tp.external_post_id, tp.publish_status, tp.notified_at,
+              tp.provider AS post_provider, tp.platform,
               cr.legenda, cr.auto_post_slot_id, cr.account_id, cr.archetype_title,
-              acc.zernio_api_key
+              acc.zernio_api_key, acc.social_provider, acc.social_account_metadata
        FROM tiktok_posts tp
        JOIN carousel_runs cr ON cr.id = tp.run_id
        LEFT JOIN accounts acc ON acc.id = cr.account_id
@@ -90,10 +96,17 @@ export async function pollPendingPostsJob(
     for (const row of pendingPostsRes.rows) {
       checkedCount++;
       try {
+        const providerName = resolveProviderForPost(
+          row.post_provider,
+          row.social_provider
+        );
         const postProvider =
           providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: row.zernio_api_key?.trim() || undefined,
+          getSocialPublisherProvider(providerName, {
+            apiKey:
+              providerName === "zernio"
+                ? row.zernio_api_key?.trim() || undefined
+                : undefined,
           });
         const statusRes = await postProvider.getPostStatus(row.external_post_id);
 
@@ -108,10 +121,17 @@ export async function pollPendingPostsJob(
                    published_at = COALESCE(published_at, $1),
                    last_polled_at = NOW(),
                    raw_response = $2,
+                   video_url = COALESCE(video_url, $5),
                    notified_at = CASE WHEN $3::boolean THEN NOW() ELSE notified_at END,
                    updated_at = NOW()
                WHERE id = $4`,
-              [publishedAt, JSON.stringify(statusRes.rawResponse || {}), shouldNotify, row.id]
+              [
+                publishedAt,
+                JSON.stringify(statusRes.rawResponse || {}),
+                shouldNotify,
+                row.id,
+                statusRes.postUrl ?? null,
+              ]
             );
 
             await p.query(
@@ -203,10 +223,12 @@ export async function pollPendingPostsJob(
   try {
     const internalPendingRes = await p.query(
       `SELECT tp.id, tp.run_id, tp.scheduled_at,
+              tp.provider AS post_provider, tp.platform,
               cr.id as run_id, cr.account_id, cr.account_role, cr.archetype_title,
               cr.bait_body, cr.tema, cr.legenda, cr.status as run_status,
               cr.output_dir, cr.generated_at,
-              acc.external_account_id, acc.zernio_api_key
+              acc.external_account_id, acc.zernio_api_key,
+              acc.social_provider, acc.social_account_metadata
        FROM tiktok_posts tp
        JOIN carousel_runs cr ON cr.id = tp.run_id
        JOIN accounts acc ON acc.id = cr.account_id
@@ -224,10 +246,20 @@ export async function pollPendingPostsJob(
 
         const imageUrls = await resolveCarouselSlidePublicUrls(fullRun);
 
+        const providerName = resolveProviderForPost(
+          row.post_provider,
+          row.social_provider
+        );
+        const platform =
+          normalizeSocialPlatform(row.platform) ??
+          platformFromAccountMetadata(row.social_account_metadata);
         const postProvider =
           providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: row.zernio_api_key?.trim() || undefined,
+          getSocialPublisherProvider(providerName, {
+            apiKey:
+              providerName === "zernio"
+                ? row.zernio_api_key?.trim() || undefined
+                : undefined,
           });
 
         const publishRes = await postProvider.publishPost({
@@ -239,6 +271,16 @@ export async function pollPendingPostsJob(
             imageUrls,
           },
           publishMode: "immediate",
+          ...(row.external_account_id
+            ? {
+                targets: [
+                  {
+                    externalAccountId: row.external_account_id,
+                    platform,
+                  },
+                ],
+              }
+            : {}),
         });
 
         const publishedAt =
@@ -253,6 +295,8 @@ export async function pollPendingPostsJob(
                published_at = COALESCE(published_at, $3),
                last_polled_at = NOW(),
                raw_response = $4,
+               video_url = COALESCE(video_url, $6),
+               platform = COALESCE(platform, $7),
                updated_at = NOW()
            WHERE id = $5`,
           [
@@ -261,6 +305,8 @@ export async function pollPendingPostsJob(
             publishedAt,
             JSON.stringify(publishRes.rawResponse || {}),
             row.id,
+            publishRes.postUrl ?? null,
+            platform ?? null,
           ]
         );
 

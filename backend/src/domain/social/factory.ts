@@ -28,7 +28,7 @@ export function getSocialPublisherProvider(
     case "zernio":
       return new ZernioPublisherAdapter(undefined, options?.apiKey);
     case "postforme":
-      return new PostForMePublisherAdapter();
+      return new PostForMePublisherAdapter(undefined, options?.apiKey);
     default:
       throw new AppError(`Unsupported social publisher provider: ${providerName}`, 400, "unsupported_provider");
   }

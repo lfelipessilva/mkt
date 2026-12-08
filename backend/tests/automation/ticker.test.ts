@@ -734,8 +734,8 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(slot2After?.last_error, "carrossel já publicado");
   });
 
-  // Spec §5.11 Item 19: conta postforme com external_account_id → slot social e executor marca skipped com erro claro, sem enviar Telegram.
-  it("Item 19: postforme account with external_account_id -> slot social and executor marks skipped with clear error, without sending Telegram", async () => {
+  // Spec §5.11 Item 19: conta postforme com external_account_id → slot social e despacho pelo canal social.
+  it("Item 19: postforme account with external_account_id -> slot social and dispatch through the social channel", async () => {
     await upsertAccount(
       {
         id: "acc-postforme",
@@ -766,19 +766,36 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
       pool
     );
 
-    let dispatchCalled = false;
-    const dispatchFn: DispatchCarouselFn = async () => {
-      dispatchCalled = true;
-      throw new Error("Should not be called");
+    const generateFn: GenerateCarouselFn = async (opts) => {
+      return createTestRunInDb(opts.accountId);
     };
 
-    await runAutomationTick({ pool, now, dispatchFn });
-    assert.equal(dispatchCalled, false);
+    let dispatchedChannel: string | null = null;
+    const dispatchFn: DispatchCarouselFn = async (opts) => {
+      dispatchedChannel = opts.channel;
+      return {
+        event: {
+          id: "evt-postforme-19",
+          run_id: opts.runId,
+          channel: opts.channel,
+          status: "sent",
+          triggered_by: opts.triggeredBy || "auto_schedule",
+          request_payload: {},
+          response_payload: {},
+          sent_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+        },
+        run: {} as any,
+      };
+    };
+
+    await runAutomationTick({ pool, now, generateFn, dispatchFn });
+    assert.equal(dispatchedChannel, "social");
 
     const [slot] = await listSlotsByDate("2026-11-16", pool);
-    assert.equal(slot.status, "skipped");
+    assert.equal(slot.status, "done");
     assert.equal(slot.channel, "social");
-    assert.equal(slot.last_error, "provider não suportado nesta fase");
+    assert.ok(slot.run_id);
   });
 
   // Spec §5.11 Item 20: conta Zernio → slot despachado diretamente para Zernio, slot done, notificação buffer_accepted enviada.

@@ -8,6 +8,7 @@ import { buildApp } from "../../src/app.js";
 import type { FastifyInstance } from "fastify";
 import { setCustomSocialProvider } from "../../src/domain/social/routes.js";
 import { getSocialPublisherProvider } from "../../src/domain/social/factory.js";
+import { PostForMePublisherAdapter } from "../../src/domain/social/providers/postforme.js";
 import type {
   SocialPublisherProvider,
   SocialAccount,
@@ -21,9 +22,15 @@ const { Pool } = pg;
 class MockSocialProvider implements SocialPublisherProvider {
   readonly providerName = "zernio" as const;
   mockAccounts: SocialAccount[] = [];
+  authUrlInput: Record<string, unknown> | null = null;
 
   async listConnectedAccounts(): Promise<SocialAccount[]> {
     return this.mockAccounts;
+  }
+
+  async getAuthUrl(input: Record<string, unknown>): Promise<string> {
+    this.authUrlInput = input;
+    return "https://auth.postforme.example/oauth";
   }
 
   async publishPost(_request: PublishPostRequest): Promise<PublishPostResponse> {
@@ -155,6 +162,75 @@ describe("Task 7: Social Accounts Sync Endpoint & Post for Me Phase 2 Stubs", { 
     assert.equal(res.statusCode, 401);
   });
 
+  it("POST /api/v1/social/accounts/sync?provider=postforme links Post for Me channels and stores their platform", async () => {
+    mockProvider.mockAccounts = [
+      {
+        internalAccountId: "spc_tt_gabriel",
+        provider: "postforme",
+        externalAccountId: "spc_tt_gabriel",
+        externalId: "gabriel_tech",
+        username: "gabriel_tech",
+        service: "tiktok",
+        isActive: true,
+      },
+    ];
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/social/accounts/sync?provider=postforme",
+      headers: authHeaders,
+    });
+
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.equal(body.synced, 1);
+    assert.equal(body.matched, 1);
+
+    const gabrielDb = await pool.query("SELECT * FROM accounts WHERE id = 'gabriel_tech'");
+    assert.equal(gabrielDb.rows[0].external_account_id, "spc_tt_gabriel");
+    assert.equal(gabrielDb.rows[0].social_provider, "postforme");
+    assert.equal(gabrielDb.rows[0].social_account_metadata.platform, "tiktok");
+  });
+
+  it("POST /api/v1/social/accounts/sync rejects an unknown provider", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/social/accounts/sync?provider=unknown",
+      headers: authHeaders,
+    });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().error, "unsupported_provider");
+  });
+
+  it("GET /api/v1/social/connect/postforme/:platform returns the provider auth URL", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/social/connect/postforme/instagram?accountId=gabriel_tech&redirectUrl=https%3A%2F%2Fapp.example%2Fcallback",
+      headers: authHeaders,
+    });
+
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.equal(body.authUrl, "https://auth.postforme.example/oauth");
+    assert.equal(body.provider, "postforme");
+    assert.equal(body.platform, "instagram");
+    assert.deepEqual(mockProvider.authUrlInput, {
+      platform: "instagram",
+      externalId: "gabriel_tech",
+      redirectUrl: "https://app.example/callback",
+    });
+  });
+
+  it("GET /api/v1/social/connect/postforme/:platform rejects an unsupported platform", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/social/connect/postforme/youtube",
+      headers: authHeaders,
+    });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().error, "unsupported_platform");
+  });
+
   it("POST /api/v1/webhooks/social/postforme acknowledges webhook events without requiring auth", async () => {
     const eventPayload = {
       event: "post.published",
@@ -178,9 +254,6 @@ describe("Task 7: Social Accounts Sync Endpoint & Post for Me Phase 2 Stubs", { 
   it("factory instantiates postforme provider as PostForMePublisherAdapter", () => {
     const provider = getSocialPublisherProvider("postforme");
     assert.equal(provider.providerName, "postforme");
-    assert.rejects(
-      async () => provider.publishPost({} as any),
-      /Phase 2/
-    );
+    assert.ok(provider instanceof PostForMePublisherAdapter);
   });
 });
