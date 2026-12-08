@@ -2,6 +2,11 @@ import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { getSocialPublisherProvider } from "./factory.js";
 import type { SocialPublisherProvider } from "./types.js";
+import {
+  checkViralAlertsForUpdatedPosts,
+  type ViralAlertOptions,
+  type ViralAlertResult,
+} from "../comments/viral.js";
 
 export interface SyncTikTokMetricsResult {
   ok: boolean;
@@ -9,6 +14,11 @@ export interface SyncTikTokMetricsResult {
   postsUpdated: number;
   syncRunId?: string;
   errors: Array<{ postId: string; error: string }>;
+  viralAlert?: ViralAlertResult;
+}
+
+export interface SyncTikTokMetricsOptions {
+  viralAlert?: ViralAlertOptions;
 }
 
 /**
@@ -17,11 +27,13 @@ export interface SyncTikTokMetricsResult {
  * 2. Calls provider.getPostMetrics(externalPostId).
  * 3. Updates tiktok_posts (views, likes, comments, shares).
  * 4. Inserts row into tiktok_metrics snapshot table.
- * 5. Logs execution into tiktok_sync_runs.
+ * 5. Evaluates the viral views threshold for the posts just updated.
+ * 6. Logs execution into tiktok_sync_runs.
  */
 export async function syncTikTokMetricsDailyJob(
   poolInstance?: Pool,
-  providerInstance?: SocialPublisherProvider
+  providerInstance?: SocialPublisherProvider,
+  options: SyncTikTokMetricsOptions = {}
 ): Promise<SyncTikTokMetricsResult> {
   const p = poolInstance || getPool();
   const provider = providerInstance || getSocialPublisherProvider();
@@ -29,6 +41,7 @@ export async function syncTikTokMetricsDailyJob(
   const startedAt = new Date();
   let postsChecked = 0;
   let postsUpdated = 0;
+  const updatedPostIds: string[] = [];
   const errors: Array<{ postId: string; error: string }> = [];
 
   try {
@@ -97,6 +110,7 @@ export async function syncTikTokMetricsDailyJob(
 
           await client.query("COMMIT");
           postsUpdated++;
+          updatedPostIds.push(post.id);
         } catch (trxErr) {
           await client.query("ROLLBACK");
           throw trxErr;
@@ -120,12 +134,31 @@ export async function syncTikTokMetricsDailyJob(
       ]
     );
 
+    // Viral check runs after the views were written. A Telegram failure is
+    // reported in viralAlert.errors and never fails the metrics polling.
+    let viralAlert: ViralAlertResult | undefined;
+    if (updatedPostIds.length > 0) {
+      try {
+        viralAlert = await checkViralAlertsForUpdatedPosts(updatedPostIds, {
+          pool: p,
+          ...options.viralAlert,
+        });
+      } catch (viralErr: any) {
+        viralAlert = {
+          checked: 0,
+          alerted: 0,
+          errors: [{ postId: "viral", error: viralErr.message || String(viralErr) }],
+        };
+      }
+    }
+
     return {
       ok: true,
       postsChecked,
       postsUpdated,
       syncRunId: syncRunRes.rows[0]?.id,
       errors,
+      ...(viralAlert ? { viralAlert } : {}),
     };
   } catch (globalErr: any) {
     const errorMsg = globalErr.message || String(globalErr);

@@ -107,7 +107,7 @@ Inbox unificado para ler e responder comentários dos posts do TikTok das contas
 
 - **Painel:** aba **Comentários** (`/comentarios`) lista os posts com comentários de todas as contas (conta, post, total, último comentário e quantos são novos), abre a thread, permite responder (com rascunho sugerido pela IA), curtir, ocultar e fixar/desafixar o comentário de CTA.
 - **Rascunho com IA:** usa o cliente único do OpenCode Console (`OPENCODE_API_KEY`, modelo `deepseek-v4.1-flash`). O Luís aprova ou edita o texto antes de enviar; se a IA falhar, o campo de resposta continua livre.
-- **Telegram:** o poller avisa quando um post recebe comentário novo em qualquer conta, com o link do post e o atalho para a thread no painel.
+- **Telegram:** o poller avisa quando um post recebe comentário novo em qualquer conta, com o link do post e o atalho para a thread no painel. Depois da sincronização de métricas, um post que passa de `COMMENTS_VIRAL_VIEWS_THRESHOLD` (padrão 3000) também gera um alerta de post viral com o atalho para fixar o comentário de CTA; `COMMENTS_VIRAL_CHECK_ENABLED=false` desliga esse alerta. `APP_BASE_URL` é a URL do painel usada nos deep links.
 - **Polling:** a lista do zernio é cacheada por até 10 minutos; `COMMENTS_CRON_SCHEDULE` (padrão `*/5 * * * *`) controla a verificação. O webhook `comment.received` não é necessário.
 - **TikTok:** contas conectadas pelo app de desenvolvedor retornam `PLATFORM_LIMITATION`; o painel mostra "Reconecte esta conta no zernio para liberar comentários".
 
