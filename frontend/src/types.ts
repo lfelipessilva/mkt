@@ -531,6 +531,7 @@ export interface AppSettings {
 export type NavTab =
   | "desempenho"
   | "galeria"
+  | "comentarios"
   | "contas"
   | "textos"
   | "midias"
@@ -544,4 +545,94 @@ export interface AccountContextValue {
   loading: boolean;
   error: string | null;
   reloadAccounts: () => Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Comentários (Comments API do Zernio)
+// ---------------------------------------------------------------------------
+
+export interface CommentAuthor {
+  id?: string;
+  name?: string;
+  username?: string;
+  picture?: string | null;
+  isOwner?: boolean;
+}
+
+export interface CommentAttachment {
+  type?: string;
+  imageUrl?: string | null;
+  url?: string | null;
+}
+
+export interface CommentItem {
+  id: string;
+  message: string;
+  createdTime?: string;
+  author?: CommentAuthor;
+  likeCount: number;
+  replyCount: number;
+  replies: CommentItem[];
+  platform?: string;
+  url?: string | null;
+  canReply?: boolean;
+  canDelete?: boolean;
+  canHide?: boolean;
+  canLike?: boolean;
+  isHidden?: boolean;
+  isLiked?: boolean;
+  attachment?: CommentAttachment | null;
+  parentId?: string | null;
+}
+
+export interface LastComment {
+  id?: string;
+  text: string;
+  author?: string;
+  createdTime?: string;
+}
+
+export interface CommentPostSummary {
+  id: string;
+  platform: string;
+  accountId: string;
+  externalAccountId: string;
+  accountUsername?: string;
+  content?: string;
+  picture?: string | null;
+  permalink?: string | null;
+  createdTime?: string;
+  commentCount: number;
+  likeCount: number;
+  newCommentCount: number;
+  lastComment?: LastComment | null;
+}
+
+export interface CommentInboxFailure {
+  accountId: string;
+  accountUsername?: string;
+  error: string;
+  code?: string;
+}
+
+export interface CommentInboxList {
+  posts: CommentPostSummary[];
+  failures: CommentInboxFailure[];
+}
+
+export interface CommentThread {
+  postId: string;
+  accountId: string;
+  platform?: string;
+  comments: CommentItem[];
+  post?: Record<string, unknown> | null;
+  hasMore: boolean;
+  cursor?: string | null;
+  meta?: Record<string, unknown>;
+}
+
+export interface CommentDraftResult {
+  draft: string;
+  model: string;
+  error?: string;
 }
