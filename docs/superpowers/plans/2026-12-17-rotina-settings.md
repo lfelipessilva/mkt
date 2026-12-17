@@ -29,9 +29,9 @@
 - Fuso efetivo vem de `resolveAutomationTimezone` (banco > `AUTOMATION_TZ` > `TZ` > `America/Sao_Paulo`), não de um label fixo.
 - URLs antigas `/integracoes` e `?tab=integracoes` abrem a Rotina.
 
-## Dependências
+## Independência de execução
 
-- Usa infraestrutura de `queryClient`/queries do plano `2026-12-17-performance-frontend.md`. Executar depois dele.
+- Este plano é autocontido no frontend (estado local + `fetch` via `api.ts`, sem depender de `queryClient`/`queries.ts`) para poder rodar em paralelo com o plano de Performance. A `RoutinePage` usa um skeleton local simples (`animate-pulse`) se `ui/Skeleton.tsx` ainda não existir.
 
 ---
 
@@ -94,7 +94,7 @@
 
 ---
 
-### Task 3: Frontend — `api.ts`/queries e `RoutinePage`
+### Task 3: Frontend — `api.ts` e `RoutinePage`
 
 **WDD class:** dense
 
@@ -102,26 +102,24 @@
 - Create: `frontend/src/tabs/RoutinePage.tsx`
 - Delete: `frontend/src/tabs/IntegrationsPage.tsx`
 - Modify: `frontend/src/api.ts`
-- Modify: `frontend/src/queries.ts`
 
 **Interfaces:**
 - `api.ts`:
   - `export interface RoutineSettings { count_per_day: number; windows: PostWindow[]; timezone: string }`
   - `export async function getRoutineSettings(): Promise<RoutineSettings>` → `GET /settings/routine`
   - `export async function saveRoutineSettings(input: { count_per_day: number; windows: PostWindow[] }): Promise<RoutineSettings>` → `PUT /settings/routine` com body JSON
-- `queries.ts`: `queryKeys.routineSettings = ['routine-settings'] as const`.
 - `RoutinePage`:
-  - `useQuery({ queryKey: queryKeys.routineSettings, queryFn: getRoutineSettings })`.
+  - Carrega `getRoutineSettings()` em `useEffect` com estado local (`loading`, `loadError`, `saved`); NÃO importar `queries.ts`/`queryClient` (este plano deve compilar sozinho, sem o plano de Performance).
   - Estado do formulário: `count: number` (1..6) e `windows: PostWindow[]`. Inicializar quando dados chegam, preservando os objetos/IDs recebidos; ao adicionar janela: `{ id: \`window_${Date.now().toString(36)}_${windows.length + 1}\`, start: "14:00", end: "16:00" }`; removidas não são renumeradas.
   - Validação `validateWindows(windows: PostWindow[]): Record<number, string>`: ≥1 janela; `start`/`end` em `HH:mm`; `start < end`; sem sobreposição (`aStart < bEnd && bStart < aEnd`).
-  - Save: `useMutation({ mutationFn: () => saveRoutineSettings({ count_per_day: count, windows }), onSuccess: (data) => { queryClient.setQueryData(queryKeys.routineSettings, data); toast sucesso; } })`; botão `disabled={!dirty || hasErrors || saving}`.
+  - Save: `async handleSave` chama `saveRoutineSettings({ count_per_day: count, windows })`; em sucesso atualiza `saved`/`count`/`windows` com a resposta e mostra toast "Rotina atualizada"; em erro mantém dirty e mostra `InlineAlert`; botão `disabled={!dirty || hasErrors || saving}`.
   - UI:
     - `PageHeader` título "Rotina de Postagem", descrição curta.
     - `SectionCard` "Posts por dia por conta": grade de 6 botões (1..6), selecionado com `bg-blue-600 text-white`; texto dinâmico "N carrossel(éis) por dia para cada conta ativa".
     - `SectionCard` "Janelas de horário": linhas com label "Janela N", inputs `type="time"` início/fim, botão remover (desabilitado quando `windows.length === 1`), erro inline por linha; botão "Adicionar janela" desabilitado com 6 janelas; barra de 24h (`div relative h-8 rounded-full bg-slate-100`, segmentos coloridos posicionados por `left = startMin/1440*100%` e `width = (endMin-startMin)/1440*100%`, marcações 00h/06h/12h/18h/24h).
     - Rodapé de ações: badge "Alterações não salvas" quando dirty; botões "Descartar" (volta aos valores carregados) e "Salvar alterações".
-    - Skeleton (`Skeleton`) enquanto `isPending`; `InlineAlert` de erro de carregamento com botão tentar novamente (`refetch`).
-    - Nota discreta: "Fuso horário: {data.timezone}".
+    - Skeleton local (`div` com `animate-pulse rounded-lg bg-slate-200/70`) enquanto `loading`; `InlineAlert` de erro de carregamento com botão tentar novamente (`loadRoutine`).
+    - Nota discreta: "Fuso horário: {saved.timezone}".
   - `window.confirm` não é necessário para descartar (ou usar botão simples); remover funções/ícones não usados.
 
 - [ ] **Step 1:** Implementar `RoutinePage.tsx` completa (estado, validação, barra 24h, save, UI), removendo imports/ícones não usados.
@@ -139,7 +137,7 @@
 - Modify: `frontend/src/types.ts`
 
 **Interfaces:**
-- Remover de `api.ts`: `testDispatch`, `getLatestTikTokSync`, `getAutomationSchedule`, `getTikTokConnectUrl` (reintroduzido com `accountId` no plano do Zernio), reexports `formatScheduleStatus|formatScheduleChannel|formatPublicationStatus`.
+- Remover de `api.ts`: `testDispatch`, `getLatestTikTokSync`, `getAutomationSchedule`, reexports `formatScheduleStatus|formatScheduleChannel|formatPublicationStatus`. **Manter `getTikTokConnectUrl`**, que será reutilizado/estendido em Contas pelo plano do Zernio.
 - Remover de `types.ts` (confirmar com grep antes): `TikTokSyncRun`, `AutoPostSlotStatus`, `AutoPostSlotChannel`, `AutoPostSlot`, `AutomationSchedule`, `AutomationScheduleResponse`, `formatScheduleStatus`, `formatScheduleChannel`, `formatPublicationStatus`; imports não usados em `api.ts`.
 
 - [ ] **Step 1:** `grep -rn "<símbolo>" frontend/src --include='*.ts' --include='*.tsx'` para cada item acima e remover somente os sem uso.

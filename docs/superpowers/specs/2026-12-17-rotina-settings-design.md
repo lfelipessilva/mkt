@@ -66,8 +66,8 @@ Comportamento da rotina:
   - IDs: existentes preservados como vieram; janelas novas usam `window_<Date.now().toString(36)>_<n>` (único, não vazio) para cumprir `validatePostWindows`.
   - Validação no cliente antes de salvar: pelo menos 1 janela, `start < end`, sem sobreposição entre janelas (comparação de intervalos `[start,end)`). Erros inline por janela + resumo.
   - Barra de 24h: faixa horizontal com marcações 00h/06h/12h/18h/24h e segmentos coloridos posicionados por `left = startMin/1440`, `width = (endMin-startMin)/1440`; atualiza ao vivo com o formulário.
-- **Salvar:** um único botão primário; chama `PUT /settings/routine` com `{ count_per_day, windows }` (atômico); atualiza o cache da query da rotina; toast "Rotina atualizada".
-- **Estado:** usa `useQuery` da rotina (`['routine-settings']`) com `getRoutineSettings()` do spec de Performance; inicializa o formulário quando os dados chegam; dirty = comparação com os valores carregados.
+- **Salvar:** um único botão primário; chama `PUT /settings/routine` com `{ count_per_day, windows }` (atômico); atualiza o estado local com a resposta; toast "Rotina atualizada".
+- **Estado:** carrega com `getRoutineSettings()` via `useEffect`/estado local (sem depender do TanStack Query do spec de Performance, para permitir execução paralela da frente); inicializa o formulário quando os dados chegam; dirty = comparação com os valores carregados.
 
 ### Navegação
 
@@ -81,7 +81,7 @@ Comportamento da rotina:
 ### Remoção de código morto no frontend
 
 - Deletar `frontend/src/tabs/IntegrationsPage.tsx`.
-- Remover de `api.ts`: `testDispatch`, `getLatestTikTokSync`, `getAutomationSchedule`, `getTikTokConnectUrl` (este volta com assinatura por conta no spec do Zernio), e reexports de `formatSchedule*`.
+- Remover de `api.ts`: `testDispatch`, `getLatestTikTokSync`, `getAutomationSchedule`, e reexports de `formatSchedule*`. **Manter `getTikTokConnectUrl`**, que será reutilizado/estendido em Contas pelo spec do Zernio.
 - Remover de `types.ts` tipos/funções usados só pela página antiga: `TikTokSyncRun`, `AutoPostSlot*`, `AutomationSchedule*`, `formatScheduleStatus`, `formatScheduleChannel`, `formatPublicationStatus` — somente se não houver outros usos (conferir com grep).
 - Manter no backend: rotas `/settings/test-dispatch`, `/automation/schedule`, `/tiktok/sync/latest`, `/social/connect/tiktok` (usadas por testes do backend ou pelo novo fluxo do Zernio).
 
