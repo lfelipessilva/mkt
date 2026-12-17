@@ -161,14 +161,10 @@ export async function generateOneCarousel(
   } else {
     copy = await generateCarouselCopy({
       provider: options.aiProvider,
-      apiKey:
-        options.aiProvider === "gemini"
-          ? options.geminiApiKey
-          : (options.deepseekApiKey || options.geminiApiKey),
-      model:
-        options.aiProvider === "gemini"
-          ? options.geminiModel
-          : (options.deepseekModel || options.geminiModel),
+      deepseekApiKey: options.deepseekApiKey,
+      deepseekModel: options.deepseekModel,
+      geminiApiKey: options.geminiApiKey,
+      geminiModel: options.geminiModel,
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
