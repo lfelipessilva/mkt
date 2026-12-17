@@ -95,6 +95,24 @@ function fail(result: { error?: ZernioError }, fallback: string): void {
   throw new AppError(message, 502, "zernio_http_error");
 }
 
+const sdkCache = new Map<string, ZernioSdk>();
+const profileIdCache = new Map<string, string>();
+const profileIdInFlight = new Map<string, Promise<string>>();
+
+export function getZernioSdk(apiKey: string): ZernioSdk {
+  const cached = sdkCache.get(apiKey);
+  if (cached) return cached;
+  const sdk = new Zernio({ apiKey }) as unknown as ZernioSdk;
+  sdkCache.set(apiKey, sdk);
+  return sdk;
+}
+
+export function resetZernioCaches(): void {
+  sdkCache.clear();
+  profileIdCache.clear();
+  profileIdInFlight.clear();
+}
+
 export function musicSoundId(tracks: ZernioTrack[] | undefined): string | null {
   const first = tracks?.[0];
   if (!first) return null;
@@ -133,28 +151,58 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
     readonly apiKey?: string
   ) {}
 
-  private sdk(): ZernioSdk {
-    if (this.client) return this.client;
+  private resolvedApiKey(): string {
     const apiKey = this.apiKey?.trim() || process.env.ZERNIO_API_KEY;
     if (!apiKey) {
       throw new AppError("ZERNIO_API_KEY is not configured", 400, "zernio_config");
     }
-    return new Zernio({ apiKey }) as unknown as ZernioSdk;
+    return apiKey;
+  }
+
+  private sdk(): ZernioSdk {
+    if (this.client) return this.client;
+    return getZernioSdk(this.resolvedApiKey());
+  }
+
+  private profileCacheKey(): string {
+    return this.apiKey?.trim() || process.env.ZERNIO_API_KEY || "";
   }
 
   async resolveProfileId(): Promise<string> {
+    const key = this.profileCacheKey();
     const fromEnv = process.env.ZERNIO_PROFILE_ID?.trim();
-    if (fromEnv) return fromEnv;
-    const client = this.sdk();
-    const listed = await client.profiles.listProfiles();
-    fail(listed, "Zernio profiles failed");
-    const existing = listed.data?.profiles?.find((profile) => profile._id)?._id;
-    if (existing) return existing;
-    const created = await client.profiles.createProfile({ body: { name: "Sander" } });
-    fail(created, "Zernio create profile failed");
-    const id = created.data?.profile?._id || created.data?._id;
-    if (!id) throw new AppError("Zernio did not return a profile id", 502, "zernio_empty_response");
-    return id;
+    if (!this.apiKey?.trim() && fromEnv) {
+      profileIdCache.set(key, fromEnv);
+      return fromEnv;
+    }
+    const cached = profileIdCache.get(key);
+    if (cached) return cached;
+    const inFlight = profileIdInFlight.get(key);
+    if (inFlight) return inFlight;
+
+    const pending = (async () => {
+      const client = this.sdk();
+      const listed = await client.profiles.listProfiles();
+      fail(listed, "Zernio profiles failed");
+      const existing = listed.data?.profiles?.find((profile) => profile._id)?._id;
+      if (existing) return existing;
+      const created = await client.profiles.createProfile({
+        body: { name: process.env.ZERNIO_PROFILE_NAME?.trim() || "Sander" },
+      });
+      fail(created, "Zernio create profile failed");
+      const id = created.data?.profile?._id || created.data?._id;
+      if (!id) throw new AppError("Zernio did not return a profile id", 502, "zernio_empty_response");
+      return id;
+    })();
+
+    profileIdInFlight.set(key, pending);
+    try {
+      const id = await pending;
+      profileIdCache.set(key, id);
+      return id;
+    } finally {
+      profileIdInFlight.delete(key);
+    }
   }
 
   async getTikTokConnectUrl(): Promise<string> {
@@ -171,7 +219,7 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
   }
 
   async listConnectedAccounts(): Promise<SocialAccount[]> {
-    const profileId = process.env.ZERNIO_PROFILE_ID?.trim();
+    const profileId = !this.apiKey?.trim() ? process.env.ZERNIO_PROFILE_ID?.trim() : undefined;
     const result = await this.sdk().accounts.listAccounts({
       query: {
         platform: "tiktok",

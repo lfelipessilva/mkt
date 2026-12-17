@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { AppError } from "../../src/shared/errors.js";
 import {
   ZernioPublisherAdapter,
+  getZernioSdk,
+  resetZernioCaches,
   musicSoundId,
   pickMusicSoundId,
   type ZernioSdk,
@@ -248,6 +250,73 @@ describe("ZernioPublisherAdapter", () => {
     );
 
     assert.equal(await adapter.getPostMetrics("post-zero"), null);
+  });
+
+  it("caches one sdk per api key and resets caches", () => {
+    resetZernioCaches();
+    const first = getZernioSdk("k1");
+    assert.strictEqual(getZernioSdk("k1"), first);
+    assert.notStrictEqual(getZernioSdk("k2"), first);
+    resetZernioCaches();
+    assert.notStrictEqual(getZernioSdk("k1"), first);
+  });
+
+  it("resolves and caches the profile id from listProfiles", async () => {
+    resetZernioCaches();
+    let listCalls = 0;
+    const adapter = new ZernioPublisherAdapter(
+      client({
+        profiles: {
+          listProfiles: async () => {
+            listCalls += 1;
+            return { data: { profiles: [{ _id: "p1" }] } };
+          },
+          createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+        },
+        connect: {
+          getConnectUrl: async (options) => {
+            assert.equal(options.query.profileId, "p1");
+            return { data: { authUrl: "https://auth.example/tiktok" } };
+          },
+        },
+      })
+    );
+
+    assert.equal(await adapter.getTikTokConnectUrl(), "https://auth.example/tiktok");
+    assert.equal(await adapter.getTikTokConnectUrl(), "https://auth.example/tiktok");
+    assert.equal(listCalls, 1);
+    resetZernioCaches();
+  });
+
+  it("creates the profile only once for concurrent connect url calls", async () => {
+    resetZernioCaches();
+    let createCalls = 0;
+    const adapter = new ZernioPublisherAdapter(
+      client({
+        profiles: {
+          listProfiles: async () => ({ data: { profiles: [] } }),
+          createProfile: async () => {
+            createCalls += 1;
+            return { data: { profile: { _id: "created" } } };
+          },
+        },
+        connect: {
+          getConnectUrl: async (options) => {
+            assert.equal(options.query.profileId, "created");
+            return { data: { authUrl: "https://auth.example/tiktok" } };
+          },
+        },
+      })
+    );
+
+    const [first, second] = await Promise.all([
+      adapter.getTikTokConnectUrl(),
+      adapter.getTikTokConnectUrl(),
+    ]);
+    assert.equal(first, "https://auth.example/tiktok");
+    assert.equal(second, "https://auth.example/tiktok");
+    assert.equal(createCalls, 1);
+    resetZernioCaches();
   });
 
   it("rejects video posts", async () => {
