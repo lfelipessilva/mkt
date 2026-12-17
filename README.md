@@ -126,10 +126,9 @@ Variáveis: `MEDIA_NAMING_LIMIT` (assets por execução, padrão 100), `MEDIA_NA
 ## Scripts & Comandos Úteis
 
 ```bash
-# Testes (backend e frontend)
+# Testes (backend)
 npm test
 npm run test:backend
-npm run test:frontend
 
 # Build de produção
 npm run build
