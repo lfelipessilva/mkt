@@ -23,10 +23,9 @@ import {
 } from "../media/store.js";
 import { selectCarouselForAccount } from "../../pipeline/select.js";
 import {
-  generateCarouselCopy,
+  ai,
   type GeneratedCarouselCopy,
-  type AIProvider,
-} from "../../pipeline/gemini.js";
+} from "../../ai/index.js";
 import { renderCarousel, type RenderSlideInput } from "../../pipeline/render.js";
 import type { CarouselRun, CarouselSlide, GenerationJobProgress } from "./schemas.js";
 import {
@@ -50,11 +49,6 @@ export interface GenerateOneCarouselOptions {
   mediaRoot?: string;
   outputDir?: string;
   mediaBytesLoader?: MediaBytesLoader;
-  aiProvider?: AIProvider;
-  deepseekApiKey?: string;
-  deepseekModel?: string;
-  geminiApiKey?: string;
-  geminiModel?: string;
   now?: number;
 }
 
@@ -159,12 +153,7 @@ export async function generateOneCarousel(
   if (options.mockCopy) {
     copy = options.mockCopy;
   } else {
-    copy = await generateCarouselCopy({
-      provider: options.aiProvider,
-      deepseekApiKey: options.deepseekApiKey,
-      deepseekModel: options.deepseekModel,
-      geminiApiKey: options.geminiApiKey,
-      geminiModel: options.geminiModel,
+    copy = await ai.generateCarouselCopy({
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
@@ -369,11 +358,6 @@ export interface GenerateBatchOptions {
   mediaRoot?: string;
   outputDir?: string;
   mediaBytesLoader?: MediaBytesLoader;
-  aiProvider?: AIProvider;
-  deepseekApiKey?: string;
-  deepseekModel?: string;
-  geminiApiKey?: string;
-  geminiModel?: string;
   now?: number;
 }
 
@@ -430,11 +414,6 @@ export async function generateBatch(
         mediaRoot: options.mediaRoot,
         outputDir: options.outputDir,
         mediaBytesLoader: options.mediaBytesLoader,
-        aiProvider: options.aiProvider,
-        deepseekApiKey: options.deepseekApiKey,
-        deepseekModel: options.deepseekModel,
-        geminiApiKey: options.geminiApiKey,
-        geminiModel: options.geminiModel,
         now: options.now,
       });
       runs.push(run);
