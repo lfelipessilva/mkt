@@ -7,7 +7,15 @@ import { closePool } from "../../src/shared/db/client.js";
 import { buildApp } from "../../src/app.js";
 import type { FastifyInstance } from "fastify";
 import { setCustomSocialProvider } from "../../src/domain/social/routes.js";
-import { getSocialPublisherProvider } from "../../src/domain/social/factory.js";
+import {
+  getSocialPublisherProvider,
+  setSocialPublisherFactory,
+} from "../../src/domain/social/factory.js";
+import {
+  ZernioPublisherAdapter,
+  resetZernioCaches,
+  type ZernioSdk,
+} from "../../src/domain/social/providers/zernio.js";
 import type {
   SocialPublisherProvider,
   SocialAccount,
@@ -65,6 +73,7 @@ describe("Task 7: Social Accounts Sync Endpoint & Post for Me Phase 2 Stubs", { 
 
   beforeEach(async () => {
     setCustomSocialProvider(null);
+    setSocialPublisherFactory(null);
     mockProvider = new MockSocialProvider();
     setCustomSocialProvider(mockProvider);
 
@@ -82,6 +91,7 @@ describe("Task 7: Social Accounts Sync Endpoint & Post for Me Phase 2 Stubs", { 
 
   after(async () => {
     setCustomSocialProvider(null);
+    setSocialPublisherFactory(null);
     if (app) {
       await app.close();
     }
@@ -173,6 +183,95 @@ describe("Task 7: Social Accounts Sync Endpoint & Post for Me Phase 2 Stubs", { 
     const body = res.json();
     assert.equal(body.ok, true);
     assert.equal(body.acknowledged, true);
+  });
+
+  it("GET /api/v1/social/connect/tiktok uses the account api key when accountId is given", async () => {
+    setCustomSocialProvider(null);
+    resetZernioCaches();
+    await pool.query(
+      `UPDATE accounts SET zernio_api_key = $1 WHERE id = $2`,
+      ["zk_account_key", "gabriel_tech"]
+    );
+
+    const factoryCalls: Array<{ name?: string; apiKey?: string }> = [];
+    const fakeClient = {
+      profiles: {
+        listProfiles: async () => ({ data: { profiles: [{ _id: "profile-acc" }] } }),
+        createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+      },
+      connect: {
+        getConnectUrl: async (options: { query: { profileId: string } }) => {
+          assert.equal(options.query.profileId, "profile-acc");
+          return { data: { authUrl: "https://auth.example/account-tiktok" } };
+        },
+      },
+    } as unknown as ZernioSdk;
+
+    setSocialPublisherFactory((name, options) => {
+      factoryCalls.push({ name, apiKey: options?.apiKey });
+      return new ZernioPublisherAdapter(fakeClient, options?.apiKey);
+    });
+
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/social/connect/tiktok?accountId=gabriel_tech",
+        headers: authHeaders,
+      });
+
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.json(), { authUrl: "https://auth.example/account-tiktok" });
+      assert.deepEqual(factoryCalls, [{ name: "zernio", apiKey: "zk_account_key" }]);
+    } finally {
+      setSocialPublisherFactory(null);
+      resetZernioCaches();
+    }
+  });
+
+  it("GET /api/v1/social/connect/tiktok returns 404 for an unknown accountId", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/social/connect/tiktok?accountId=missing_account",
+      headers: authHeaders,
+    });
+
+    assert.equal(res.statusCode, 404);
+    assert.deepEqual(res.json(), {
+      error: "not_found",
+      message: "Account 'missing_account' not found",
+    });
+  });
+
+  it("GET /api/v1/social/connect/tiktok keeps using the injected custom provider", async () => {
+    resetZernioCaches();
+    const connectCalls: string[] = [];
+    const customProvider = new ZernioPublisherAdapter({
+      profiles: {
+        listProfiles: async () => ({ data: { profiles: [{ _id: "p-custom" }] } }),
+        createProfile: async () => ({ data: {} }),
+      },
+      connect: {
+        getConnectUrl: async (options: { query: { profileId: string } }) => {
+          connectCalls.push(options.query.profileId);
+          return { data: { authUrl: "https://auth.example/custom-tiktok" } };
+        },
+      },
+    } as unknown as ZernioSdk);
+    setCustomSocialProvider(customProvider);
+
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/social/connect/tiktok",
+        headers: authHeaders,
+      });
+
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.json(), { authUrl: "https://auth.example/custom-tiktok" });
+      assert.deepEqual(connectCalls, ["p-custom"]);
+    } finally {
+      resetZernioCaches();
+    }
   });
 
   it("factory instantiates postforme provider as PostForMePublisherAdapter", () => {

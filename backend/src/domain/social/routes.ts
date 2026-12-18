@@ -3,8 +3,9 @@ import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { getSocialPublisherProvider } from "./factory.js";
 import { ZernioPublisherAdapter } from "./providers/zernio.js";
-import { listAccounts, upsertAccount } from "../accounts/store.js";
+import { getAccount, listAccounts, upsertAccount } from "../accounts/store.js";
 import type { SocialPublisherProvider, SocialAccount } from "./types.js";
+import { AppError } from "../../shared/errors.js";
 
 let customProvider: SocialPublisherProvider | null = null;
 
@@ -47,8 +48,7 @@ async function listAllProvisionedChannels(
   const keyByExternalId = new Map<string, string>();
   const errors: string[] = [];
 
-  const collect = async (provider: SocialPublisherProvider, persistKey?: string) => {
-    const list = await provider.listConnectedAccounts();
+  const mergeChannels = (list: SocialAccount[], persistKey?: string) => {
     for (const channel of list) {
       if (!channel.externalAccountId || channelMap.has(channel.externalAccountId)) continue;
       channelMap.set(channel.externalAccountId, channel);
@@ -63,26 +63,41 @@ async function listAllProvisionedChannels(
   }
   const envKey = process.env.ZERNIO_API_KEY?.trim();
 
-  const keysToQuery = new Set<string>(accountKeys);
-  if (envKey) keysToQuery.add(envKey);
+  const orderedAccountKeys = [...accountKeys].sort();
+  const orderedKeys = [...orderedAccountKeys];
+  if (envKey && !accountKeys.has(envKey)) orderedKeys.push(envKey);
 
-  if (keysToQuery.size === 0) {
+  if (orderedKeys.length === 0) {
     // No per-account key and no global key: let the default provider report
     // the missing configuration as before.
-    await collect(getSocialPublisherProvider());
+    const provider = getSocialPublisherProvider();
+    mergeChannels(await provider.listConnectedAccounts());
     return { channels: [...channelMap.values()], keyByExternalId, errors };
   }
 
-  for (const key of keysToQuery) {
-    try {
-      await collect(
-        getSocialPublisherProvider("zernio", { apiKey: key }),
-        accountKeys.has(key) ? key : undefined
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      errors.push(`Chave ${maskKey(key)}: ${message}`);
+  const results = await Promise.all(
+    orderedKeys.map(async (key) => {
+      try {
+        const provider = getSocialPublisherProvider("zernio", { apiKey: key });
+        const list = await provider.listConnectedAccounts();
+        return { key, list, error: null as string | null };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          key,
+          list: [] as SocialAccount[],
+          error: `Chave ${maskKey(key)}: ${message}`,
+        };
+      }
+    })
+  );
+
+  for (const result of results) {
+    if (result.error) {
+      errors.push(result.error);
+      continue;
     }
+    mergeChannels(result.list, accountKeys.has(result.key) ? result.key : undefined);
   }
 
   return { channels: [...channelMap.values()], keyByExternalId, errors };
@@ -241,8 +256,25 @@ export const socialRoutes: FastifyPluginAsync = async (app) => {
     return reply.send(result);
   });
 
-  app.get("/connect/tiktok", async (_request, reply) => {
-    const provider = customProvider || getSocialPublisherProvider();
+  app.get("/connect/tiktok", async (request, reply) => {
+    const rawAccountId = (request.query as { accountId?: unknown } | undefined)?.accountId;
+    const accountId = typeof rawAccountId === "string" ? rawAccountId.trim() : "";
+
+    let provider: SocialPublisherProvider;
+    if (accountId) {
+      const account = await getAccount(accountId);
+      if (!account) {
+        throw new AppError(`Account '${accountId}' not found`, 404, "not_found");
+      }
+      provider =
+        customProvider ||
+        getSocialPublisherProvider("zernio", {
+          apiKey: account.zernio_api_key?.trim() || undefined,
+        });
+    } else {
+      provider = customProvider || getSocialPublisherProvider();
+    }
+
     if (!(provider instanceof ZernioPublisherAdapter)) {
       return reply.code(400).send({ error: "connect is only available for zernio" });
     }

@@ -180,6 +180,113 @@ describe("Task 2: syncSocialAccounts Auto-Import", () => {
     setSocialPublisherFactory(null);
   });
 
+  it("returns channels from healthy keys and masked errors in deterministic key order", async () => {
+    const accountsDb: Array<Record<string, any>> = [
+      {
+        id: "acc_z",
+        display_name: "Conta Z",
+        persona: "Conta Z",
+        role: "single_woman",
+        enabled: true,
+        tiktok_open_id: null,
+        social_provider: "zernio",
+        external_account_id: null,
+        social_account_metadata: {},
+        zernio_api_key: "key-zzzz",
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+      {
+        id: "acc_a",
+        display_name: "Conta A",
+        persona: "Conta A",
+        role: "single_man",
+        enabled: true,
+        tiktok_open_id: null,
+        social_provider: "zernio",
+        external_account_id: null,
+        social_account_metadata: {},
+        zernio_api_key: "key-aaaa",
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+    ];
+
+    const mockPool = {
+      async query(sql: string, params: any[] = []) {
+        const normalized = sql.trim();
+        if (normalized.startsWith("SELECT") && normalized.includes("FROM accounts")) {
+          if (normalized.includes("WHERE id = $1")) {
+            const acc = accountsDb.find((a) => a.id === params[0]);
+            return { rows: acc ? [acc] : [], rowCount: acc ? 1 : 0 };
+          }
+          return { rows: [...accountsDb], rowCount: accountsDb.length };
+        }
+        if (normalized.startsWith("UPDATE accounts")) {
+          const acc = accountsDb.find((a) => a.id === params[3]);
+          if (acc) {
+            acc.external_account_id = params[0];
+            acc.social_provider = params[1];
+          }
+          return { rows: [], rowCount: acc ? 1 : 0 };
+        }
+        if (normalized.startsWith("INSERT INTO accounts")) {
+          return { rows: [{}], rowCount: 1 };
+        }
+        throw new Error(`Unhandled mock query: ${sql}`);
+      },
+    } as unknown as Pool;
+
+    let active = 0;
+    let maxActive = 0;
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    setSocialPublisherFactory((_name, options) => {
+      const key = options?.apiKey || "";
+      const provider = new MockSocialProvider([]);
+      provider.listConnectedAccounts = async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        try {
+          await delay(30);
+          if (key === "key-zzzz") {
+            throw new Error("invalid key");
+          }
+          return [
+            {
+              externalAccountId: "chan_a",
+              username: "acc_a",
+              provider: "zernio",
+            },
+          ];
+        } finally {
+          active -= 1;
+        }
+      };
+      return provider;
+    });
+
+    const previousEnvKey = process.env.ZERNIO_API_KEY;
+    delete process.env.ZERNIO_API_KEY;
+
+    try {
+      const result = await syncSocialAccounts(mockPool);
+
+      assert.equal(maxActive, 2);
+      assert.equal(result.synced, 1);
+      assert.equal(result.matched, 1);
+      assert.equal(result.errors?.length, 1);
+      assert.match(result.errors?.[0] || "", /^Chave \*\*\*\*zzzz: invalid key$/);
+      assert.equal(accountsDb.find((a) => a.id === "acc_a")?.external_account_id, "chan_a");
+    } finally {
+      if (previousEnvKey !== undefined) {
+        process.env.ZERNIO_API_KEY = previousEnvKey;
+      } else {
+        delete process.env.ZERNIO_API_KEY;
+      }
+    }
+  });
+
   it("pulls channels from every configured Zernio API key", async () => {
     const accountsDb: Array<Record<string, any>> = [
       {
