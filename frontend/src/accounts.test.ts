@@ -11,6 +11,7 @@ import {
   updateAccount,
   deleteAccount,
   syncSocialAccounts,
+  getTikTokConnectUrl,
   setToken,
   clearToken,
 } from "./api";
@@ -353,6 +354,47 @@ describe("Accounts configuration & CRUD", () => {
         zernio_api_key: "zk_live_create_123",
       });
       assert.equal(result.zernio_api_key, "zk_live_create_123");
+    });
+
+    it("getTikTokConnectUrl includes accountId query when provided", async () => {
+      let requestedUrl = "";
+      let requestedMethod = "";
+
+      globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrl = String(input);
+        requestedMethod = init?.method ?? "GET";
+
+        return new Response(
+          JSON.stringify({ authUrl: "https://example.com/oauth" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      };
+
+      const result = await getTikTokConnectUrl("acc/123");
+
+      assert.equal(
+        requestedUrl,
+        "/api/v1/social/connect/tiktok?accountId=acc%2F123"
+      );
+      assert.equal(requestedMethod, "GET");
+      assert.equal(result.authUrl, "https://example.com/oauth");
+    });
+
+    it("getTikTokConnectUrl omits accountId query when absent", async () => {
+      let requestedUrl = "";
+
+      globalThis.fetch = async (input: RequestInfo | URL) => {
+        requestedUrl = String(input);
+
+        return new Response(
+          JSON.stringify({ authUrl: "https://example.com/oauth" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      };
+
+      await getTikTokConnectUrl();
+
+      assert.equal(requestedUrl, "/api/v1/social/connect/tiktok");
     });
 
     it("getBufferLinkageStatus returns correct label and linkage state", () => {

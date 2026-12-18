@@ -15,8 +15,16 @@ import {
   updateAccount,
   deleteAccount,
   syncSocialAccounts,
+  getTikTokConnectUrl,
 } from "../../api";
-import { Eye, EyeOff, RefreshCw, UserPlus, Users } from "lucide-react";
+import {
+  ExternalLink,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import {
   Button,
   CheckboxField,
@@ -108,6 +116,8 @@ interface AccountFormProps {
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
   submitLabel: string;
+  onConnectTikTok?: () => void;
+  connectingTikTok?: boolean;
 }
 
 function AccountForm({
@@ -120,6 +130,8 @@ function AccountForm({
   onSubmit,
   onCancel,
   submitLabel,
+  onConnectTikTok,
+  connectingTikTok = false,
 }: AccountFormProps): React.JSX.Element {
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -224,7 +236,7 @@ function AccountForm({
         <Field
           label="Chave API Zernio (opcional)"
           htmlFor="account-zernio-api-key"
-          hint="Se vazio, usa a chave padrão do sistema (ZERNIO_API_KEY do .env)."
+          hint="Cada workspace do Zernio tem sua própria chave; contas TikTok do mesmo workspace compartilham a mesma chave. Se vazio, usa ZERNIO_API_KEY do .env."
         >
           <div className="relative">
             <Input
@@ -253,6 +265,28 @@ function AccountForm({
             </button>
           </div>
         </Field>
+
+        {onConnectTikTok && (
+          <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onConnectTikTok}
+              disabled={actionLoading || connectingTikTok}
+              isLoading={connectingTikTok}
+              data-testid="btn-connect-tiktok-account"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>
+                {connectingTikTok ? "Gerando link..." : "Conectar TikTok"}
+              </span>
+            </Button>
+            <p className="text-xs text-slate-500">
+              Usa a chave API Zernio salva desta conta e o profile do workspace.
+              Salve alterações antes de conectar.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <CheckboxField
@@ -299,6 +333,7 @@ export function AccountsPage(): React.JSX.Element {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncingBuffer, setSyncingBuffer] = useState(false);
+  const [connectingTikTok, setConnectingTikTok] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -417,6 +452,22 @@ export function AccountsPage(): React.JSX.Element {
       setFormError(err instanceof Error ? err.message : "Erro ao atualizar conta");
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleConnectTikTok = async () => {
+    if (!editingAccount) return;
+    setConnectingTikTok(true);
+    setFormError(null);
+    try {
+      const { authUrl } = await getTikTokConnectUrl(editingAccount.id);
+      window.open(authUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Erro ao conectar TikTok"
+      );
+    } finally {
+      setConnectingTikTok(false);
     }
   };
 
@@ -688,6 +739,8 @@ export function AccountsPage(): React.JSX.Element {
             onSubmit={(e) => void handleEditSubmit(e)}
             onCancel={() => setEditingAccount(null)}
             submitLabel={actionLoading ? "Salvando..." : "Salvar Alterações"}
+            onConnectTikTok={() => void handleConnectTikTok()}
+            connectingTikTok={connectingTikTok}
           />
         </div>
       </Modal>
