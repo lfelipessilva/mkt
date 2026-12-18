@@ -1,7 +1,10 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
+import { mapWithConcurrency } from "../../shared/concurrency.js";
 import { getSocialPublisherProvider } from "./factory.js";
-import type { SocialPublisherProvider } from "./types.js";
+import type { PostMetrics, SocialPublisherProvider } from "./types.js";
+
+const EXTERNAL_API_CONCURRENCY = 4;
 
 export interface SyncTikTokMetricsResult {
   ok: boolean;
@@ -24,7 +27,22 @@ export async function syncTikTokMetricsDailyJob(
   providerInstance?: SocialPublisherProvider
 ): Promise<SyncTikTokMetricsResult> {
   const p = poolInstance || getPool();
-  const provider = providerInstance || getSocialPublisherProvider();
+
+  const providerByKey = new Map<string, SocialPublisherProvider>();
+  const resolveProvider = (apiKey?: string | null): SocialPublisherProvider => {
+    if (providerInstance) {
+      return providerInstance;
+    }
+    const key = apiKey?.trim() || "";
+    let provider = providerByKey.get(key);
+    if (!provider) {
+      provider = getSocialPublisherProvider("zernio", {
+        apiKey: key || undefined,
+      });
+      providerByKey.set(key, provider);
+    }
+    return provider;
+  };
 
   const startedAt = new Date();
   let postsChecked = 0;
@@ -44,19 +62,37 @@ export async function syncTikTokMetricsDailyJob(
          AND tp.published_at >= NOW() - INTERVAL '30 days'`
     );
 
-    for (const post of candidatePostsRes.rows) {
-      postsChecked++;
-      try {
-        const postProvider =
-          providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: post.zernio_api_key?.trim() || undefined,
-          });
-        const metrics = await postProvider.getPostMetrics(post.external_post_id);
-        if (!metrics) {
-          continue;
+    const fetchResults = await mapWithConcurrency(
+      candidatePostsRes.rows,
+      EXTERNAL_API_CONCURRENCY,
+      async (post): Promise<{
+        post: (typeof candidatePostsRes.rows)[number];
+        metrics: PostMetrics | null;
+        error: unknown;
+      }> => {
+        try {
+          const metrics = await resolveProvider(post.zernio_api_key).getPostMetrics(
+            post.external_post_id
+          );
+          return { post, metrics, error: null };
+        } catch (error) {
+          return { post, metrics: null, error };
         }
+      }
+    );
 
+    for (const { post, metrics, error } of fetchResults) {
+      postsChecked++;
+      if (error !== null) {
+        const err: any = error;
+        errors.push({ postId: post.id, error: err?.message || String(err) });
+        continue;
+      }
+      if (!metrics) {
+        continue;
+      }
+
+      try {
         const client = await p.connect();
         try {
           await client.query("BEGIN");

@@ -210,4 +210,98 @@ describe("Task 6: Daily Metrics Sync Worker (syncTikTokMetricsDailyJob)", { time
     assert.equal(res.postsUpdated, 0);
     assert.equal(getMetricsCalled, false, "Should not query metrics for posts older than 30 days");
   });
+
+  it("fetches metrics concurrently with a bounded limit", async () => {
+    const publishedRecent = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    await createPublishedPost({
+      externalPostId: "ext_parallel_1",
+      publishedAt: publishedRecent,
+    });
+    await createPublishedPost({
+      externalPostId: "ext_parallel_2",
+      publishedAt: publishedRecent,
+    });
+
+    let active = 0;
+    let maxActive = 0;
+    const mockProvider: SocialPublisherProvider = {
+      providerName: "zernio",
+      async listConnectedAccounts(): Promise<SocialAccount[]> { return []; },
+      async publishPost(_req: PublishPostRequest): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostStatus(_id: string): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostMetrics(externalPostId: string): Promise<PostMetrics | null> {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active--;
+        return {
+          externalPostId,
+          views: 10,
+          likes: 1,
+          comments: 0,
+          shares: 0,
+          saves: 0,
+          collectedAt: new Date().toISOString(),
+        };
+      },
+    };
+
+    const res = await syncTikTokMetricsDailyJob(pool, mockProvider);
+    assert.equal(res.postsUpdated, 2);
+    assert.ok(maxActive > 1, `expected concurrent fetches, got maxActive=${maxActive}`);
+    assert.ok(maxActive <= 4, `expected at most 4 concurrent fetches, got maxActive=${maxActive}`);
+  });
+
+  it("collects errors in candidate post order even when concurrent fetches finish out of order", async () => {
+    const publishedRecent = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const first = await createPublishedPost({
+      externalPostId: "ext_error_order_1",
+      publishedAt: publishedRecent,
+    });
+    const second = await createPublishedPost({
+      externalPostId: "ext_error_order_2",
+      publishedAt: publishedRecent,
+    });
+    const third = await createPublishedPost({
+      externalPostId: "ext_error_order_3",
+      publishedAt: publishedRecent,
+    });
+
+    const delaysByExternalId: Record<string, number> = {
+      ext_error_order_1: 30,
+      ext_error_order_2: 15,
+      ext_error_order_3: 1,
+    };
+
+    const mockProvider: SocialPublisherProvider = {
+      providerName: "zernio",
+      async listConnectedAccounts(): Promise<SocialAccount[]> { return []; },
+      async publishPost(_req: PublishPostRequest): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostStatus(_id: string): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostMetrics(externalPostId: string): Promise<PostMetrics | null> {
+        await new Promise((resolve) => setTimeout(resolve, delaysByExternalId[externalPostId] ?? 0));
+        throw new Error(`metrics failed for ${externalPostId}`);
+      },
+    };
+
+    const res = await syncTikTokMetricsDailyJob(pool, mockProvider);
+    assert.equal(res.postsChecked, 3);
+    assert.equal(res.postsUpdated, 0);
+    assert.deepEqual(
+      res.errors,
+      [
+        { postId: first.postId, error: "metrics failed for ext_error_order_1" },
+        { postId: second.postId, error: "metrics failed for ext_error_order_2" },
+        { postId: third.postId, error: "metrics failed for ext_error_order_3" },
+      ]
+    );
+  });
 });
