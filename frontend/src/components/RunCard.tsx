@@ -213,10 +213,13 @@ interface MetricProps {
 
 function Metric({ icon, label, value }: MetricProps): React.JSX.Element {
   return (
-    <div className="flex items-center justify-center gap-1.5 px-2 py-2" title={label}>
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap"
+      title={label}
+    >
       {icon}
       <span className="font-semibold text-slate-700">{value}</span>
-    </div>
+    </span>
   );
 }
 
@@ -358,193 +361,189 @@ export function RunCard({
         id={`run-card-${run.id}`}
         className={cn(
           resolveRunCardClassName(run.status, isFocused),
-          "flex flex-col gap-3 rounded-xl border bg-white p-4 shadow-sm transition-shadow hover:shadow-md",
+          "flex flex-col gap-2.5 rounded-xl border bg-white p-3 shadow-sm transition-shadow hover:shadow-md",
           isFocused
             ? "border-blue-500 ring-2 ring-blue-500/25"
             : "border-slate-200"
         )}
         data-testid={`run-card-${run.id}`}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-bold text-slate-900">
-              @{run.account_id}
-            </span>
-            {run.account_role && (
-              <RoleBadge
-                role={run.account_role}
-                label={ROLE_LABELS[run.account_role] || run.account_role}
-              />
-            )}
-          </div>
-
-          <div className="flex flex-none flex-wrap items-center justify-end gap-1.5">
-            {isLinked && (
-              <Badge
-                tone="blue"
-                pill
-                title={`Conta vinculada ao Zernio (${account?.external_account_id})`}
-              >
-                Zernio
-              </Badge>
-            )}
-            <StatusBadge
-              status={run.status}
-              label={STATUS_LABELS[run.status] || run.status}
-            />
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            "group relative",
-            slides.length > 0 ? "cursor-pointer" : "cursor-default"
-          )}
-          onClick={() => {
-            if (slides.length > 0) setSlidesModalOpen(true);
-          }}
-          role={slides.length > 0 ? "button" : undefined}
-          tabIndex={slides.length > 0 ? 0 : undefined}
-          onKeyDown={(e) => {
-            if (slides.length > 0 && (e.key === "Enter" || e.key === " ")) {
-              setSlidesModalOpen(true);
-            }
-          }}
-          title={
-            slides.length > 0
-              ? "Clique para visualizar todos os slides"
-              : undefined
-          }
-        >
-          {coverSlide ? (
-            <div className="relative">
+        <div className="flex items-start gap-3">
+          <div className="w-[84px] flex-none sm:w-[96px]">
+            {coverSlide ? (
               <div
-                className="absolute inset-x-2.5 -top-1 h-4 rounded-t-lg border border-b-0 border-slate-200 bg-slate-100"
-                aria-hidden="true"
-              />
-              <div className="relative h-[240px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                className="group relative aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                onClick={() => setSlidesModalOpen(true)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    setSlidesModalOpen(true);
+                  }
+                }}
+                title="Clique para visualizar todos os slides"
+              >
                 <AuthImage
                   storagePath={coverSlide.storage_path}
                   alt={`Capa do carrossel @${run.account_id}`}
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
-                <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-slate-900/35 via-transparent to-slate-900/60 p-2.5">
-                  <span className="inline-flex w-fit items-center gap-1 rounded-md border border-white/20 bg-slate-900/80 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
-                    <Layers className="h-3 w-3" />
+                <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-slate-900/30 via-transparent to-slate-900/60 p-1.5">
+                  <span className="inline-flex w-fit items-center gap-0.5 rounded bg-slate-900/80 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur">
+                    <Layers className="h-2.5 w-2.5" />
                     {formatCollapsedSlideCountBadge(slides.length)}
                   </span>
-                  <span className="self-end rounded-md bg-slate-900/80 px-2 py-0.5 text-[11px] font-medium text-slate-50 backdrop-blur transition-colors group-hover:bg-blue-600 group-hover:text-white">
-                    Ver todos
+                  <span className="self-end rounded bg-slate-900/80 px-1.5 py-0.5 text-[9px] font-medium text-slate-50 backdrop-blur transition-colors group-hover:bg-blue-600 group-hover:text-white">
+                    Ver
                   </span>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="flex h-[160px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-400">
-              Nenhum slide renderizado
-            </div>
-          )}
-        </div>
-
-        {formattedMetrics && (
-          <div className="grid grid-cols-4 divide-x divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-xs">
-            <Metric
-              icon={<Eye className="h-3.5 w-3.5 text-blue-600" />}
-              label="Visualizações"
-              value={formattedMetrics.views}
-            />
-            <Metric
-              icon={<Heart className="h-3.5 w-3.5 text-rose-500" />}
-              label="Curtidas"
-              value={formattedMetrics.likes}
-            />
-            <Metric
-              icon={<MessageSquare className="h-3.5 w-3.5 text-emerald-600" />}
-              label="Comentários"
-              value={formattedMetrics.comments}
-            />
-            <Metric
-              icon={<Repeat2 className="h-3.5 w-3.5 text-indigo-500" />}
-              label="Compartilhamentos"
-              value={formattedMetrics.shares}
-            />
+            ) : (
+              <div className="flex aspect-[9/16] w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-1 text-center text-[10px] text-slate-400">
+                Sem slide
+              </div>
+            )}
           </div>
-        )}
 
-        {run.legenda && (
-          <div className="rounded-r-lg border-l-2 border-blue-500 bg-slate-50 px-3 py-2.5">
-            <p
-              className={cn(
-                "whitespace-pre-wrap text-xs leading-relaxed text-slate-600",
-                !expandedCaption && "line-clamp-2"
-              )}
-            >
-              {run.legenda}
-            </p>
-            {run.legenda.length > 90 && (
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-sm font-bold text-slate-900">
+                    @{run.account_id}
+                  </span>
+                  {run.account_role && (
+                    <RoleBadge
+                      role={run.account_role}
+                      label={ROLE_LABELS[run.account_role] || run.account_role}
+                    />
+                  )}
+                </div>
+                {formattedDate && (
+                  <p className="mt-0.5 text-[10px] text-slate-400">
+                    {formattedDate}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-none flex-wrap items-center justify-end gap-1">
+                {isLinked && (
+                  <Badge
+                    tone="blue"
+                    pill
+                    title={`Conta vinculada ao Zernio (${account?.external_account_id})`}
+                  >
+                    Zernio
+                  </Badge>
+                )}
+                <StatusBadge
+                  status={run.status}
+                  label={STATUS_LABELS[run.status] || run.status}
+                />
+              </div>
+            </div>
+
+            {run.legenda && (
+              <div className="rounded-r-md border-l-2 border-blue-500 bg-slate-50 px-2 py-1.5">
+                <p
+                  className={cn(
+                    "whitespace-pre-wrap text-xs leading-snug text-slate-700",
+                    !expandedCaption && "line-clamp-2"
+                  )}
+                >
+                  {run.legenda}
+                </p>
+                {run.legenda.length > 90 && (
+                  <button
+                    type="button"
+                    className="mt-1 text-[10px] font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+                    onClick={() => setExpandedCaption(!expandedCaption)}
+                  >
+                    {expandedCaption ? "Ver menos" : "Ver legenda completa"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {formattedMetrics && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px]">
+                <Metric
+                  icon={<Eye className="h-3 w-3 text-blue-600" />}
+                  label="Visualizações"
+                  value={formattedMetrics.views}
+                />
+                <Metric
+                  icon={<Heart className="h-3 w-3 text-rose-500" />}
+                  label="Curtidas"
+                  value={formattedMetrics.likes}
+                />
+                <Metric
+                  icon={<MessageSquare className="h-3 w-3 text-emerald-600" />}
+                  label="Comentários"
+                  value={formattedMetrics.comments}
+                />
+                <Metric
+                  icon={<Repeat2 className="h-3 w-3 text-indigo-500" />}
+                  label="Compartilhamentos"
+                  value={formattedMetrics.shares}
+                />
+              </div>
+            )}
+
+            <div className="border-t border-slate-100 pt-1">
               <button
                 type="button"
-                className="mt-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 hover:underline"
-                onClick={() => setExpandedCaption(!expandedCaption)}
+                className="flex w-full items-center justify-between gap-2 py-0.5 text-[11px] text-slate-500 transition-colors hover:text-slate-800"
+                onClick={() => setShowDetails(!showDetails)}
               >
-                {expandedCaption ? "Ver menos" : "Ver legenda completa"}
+                <span>
+                  {showDetails
+                    ? "Ocultar detalhes"
+                    : "Ver detalhes (tema, arquétipo)"}
+                </span>
+                {showDetails ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
               </button>
-            )}
-          </div>
-        )}
 
-        <div className="border-t border-slate-100 pt-1">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-2 py-1 text-xs text-slate-500 transition-colors hover:text-slate-800"
-            onClick={() => setShowDetails(!showDetails)}
-          >
-            <span>
-              {showDetails
-                ? "Ocultar detalhes"
-                : "Ver detalhes (tema, arquétipo)"}
-            </span>
-            {showDetails ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          {showDetails && (
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1.5 border-t border-slate-100 pt-2 text-xs">
-              <dt className="font-medium text-slate-400">Arquétipo:</dt>
-              <dd className="font-medium text-slate-700">
-                {run.archetype_title}
-              </dd>
-              {run.tema && (
-                <>
-                  <dt className="font-medium text-slate-400">Tema:</dt>
-                  <dd className="text-slate-600">{run.tema}</dd>
-                </>
-              )}
-              {run.tiktok_post?.external_post_id && (
-                <>
-                  <dt className="font-medium text-slate-400">Zernio:</dt>
-                  <dd className="break-all font-mono text-slate-600">
-                    {run.tiktok_post.external_post_id}
+              {showDetails && (
+                <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 border-t border-slate-100 pt-2 text-[11px]">
+                  <dt className="font-medium text-slate-400">Arquétipo:</dt>
+                  <dd className="font-medium text-slate-700">
+                    {run.archetype_title}
                   </dd>
-                </>
+                  {run.tema && (
+                    <>
+                      <dt className="font-medium text-slate-400">Tema:</dt>
+                      <dd className="text-slate-600">{run.tema}</dd>
+                    </>
+                  )}
+                  {run.tiktok_post?.external_post_id && (
+                    <>
+                      <dt className="font-medium text-slate-400">Zernio:</dt>
+                      <dd className="break-all font-mono text-slate-600">
+                        {run.tiktok_post.external_post_id}
+                      </dd>
+                    </>
+                  )}
+                  {run.bait_body && (
+                    <>
+                      <dt className="font-medium text-slate-400">Isca:</dt>
+                      <dd className="italic text-slate-600">"{run.bait_body}"</dd>
+                    </>
+                  )}
+                  {formattedDate && (
+                    <>
+                      <dt className="font-medium text-slate-400">Criado:</dt>
+                      <dd className="text-slate-500">{formattedDate}</dd>
+                    </>
+                  )}
+                </dl>
               )}
-              {run.bait_body && (
-                <>
-                  <dt className="font-medium text-slate-400">Isca:</dt>
-                  <dd className="italic text-slate-600">"{run.bait_body}"</dd>
-                </>
-              )}
-              {formattedDate && (
-                <>
-                  <dt className="font-medium text-slate-400">Criado:</dt>
-                  <dd className="text-slate-500">{formattedDate}</dd>
-                </>
-              )}
-            </dl>
-          )}
+            </div>
+          </div>
         </div>
 
         {sendError && <InlineAlert tone="error">{sendError}</InlineAlert>}
@@ -558,7 +557,7 @@ export function RunCard({
           <InlineAlert tone="success">{bufferSuccess}</InlineAlert>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2">
           {bufferState.visible && (
             <Button
               variant={bufferState.disabled ? "outline" : "primary"}
