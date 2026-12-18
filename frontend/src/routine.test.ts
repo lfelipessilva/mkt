@@ -144,6 +144,15 @@ describe("validateWindows", () => {
     assert.ok(errors[1]);
   });
 
+  it("reports an error when there are more than 6 windows", () => {
+    const windows = Array.from({ length: 7 }, (_, i) =>
+      window(`w${i}`, `${String(i * 2).padStart(2, "0")}:00`, `${String(i * 2 + 1).padStart(2, "0")}:00`)
+    );
+    const errors = validateWindows(windows);
+    assert.ok(errors[6]);
+    assert.equal(errors[0], undefined);
+  });
+
   it("reports overlapping windows on both involved rows", () => {
     const errors = validateWindows([
       window("a", "07:00", "10:00"),

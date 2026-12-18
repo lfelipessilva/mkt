@@ -55,6 +55,12 @@ export function validateWindows(windows: PostWindow[]): Record<number, string> {
     }
   });
 
+  for (let i = MAX_WINDOWS; i < windows.length; i++) {
+    if (!errors[i]) {
+      errors[i] = `Permitido no máximo ${MAX_WINDOWS} janelas de horário.`;
+    }
+  }
+
   for (let i = 0; i < windows.length; i++) {
     if (errors[i]) continue;
     const aStart = toMinutes(windows[i].start);
@@ -264,8 +270,9 @@ export function RoutinePage(): React.JSX.Element {
                 type="button"
                 aria-pressed={count === option}
                 onClick={() => setCount(option)}
+                disabled={saving}
                 className={cn(
-                  "h-11 rounded-lg border text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
+                  "h-11 rounded-lg border text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60",
                   count === option
                     ? "border-blue-600 bg-blue-600 text-white shadow-sm"
                     : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50"
@@ -280,8 +287,8 @@ export function RoutinePage(): React.JSX.Element {
             className="text-sm text-slate-600"
             data-testid="routine-count-summary"
           >
-            {count} carrossel{count === 1 ? "" : "éis"} por dia para cada conta
-            ativa
+            {count} {count === 1 ? "carrossel" : "carrosséis"} por dia para cada
+            conta ativa
           </p>
         </div>
       </SectionCard>
@@ -328,6 +335,7 @@ export function RoutinePage(): React.JSX.Element {
                             onChange={(e) =>
                               handleWindowChange(index, "start", e.target.value)
                             }
+                            disabled={saving}
                             aria-invalid={Boolean(error)}
                             aria-label={`Início da Janela ${index + 1}`}
                             data-testid={`window-start-${index}`}
@@ -343,6 +351,7 @@ export function RoutinePage(): React.JSX.Element {
                             onChange={(e) =>
                               handleWindowChange(index, "end", e.target.value)
                             }
+                            disabled={saving}
                             aria-invalid={Boolean(error)}
                             aria-label={`Fim da Janela ${index + 1}`}
                             data-testid={`window-end-${index}`}
