@@ -11,6 +11,16 @@ export const ContentScopeSchema = z.enum([
 
 export type ContentScope = z.infer<typeof ContentScopeSchema>;
 
+export const WorkspaceScopeSchema = z.enum([
+  "shared",
+  "single_man",
+  "single_woman",
+  "couple_men",
+  "couple_women",
+]);
+
+export type WorkspaceScope = z.infer<typeof WorkspaceScopeSchema>;
+
 export const ContentKindSchema = z.enum(["archetype", "bait"]);
 export type ContentKind = z.infer<typeof ContentKindSchema>;
 
