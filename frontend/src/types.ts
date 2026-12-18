@@ -196,6 +196,60 @@ export interface BaitInputItem {
   active?: boolean;
 }
 
+export const CONTENT_KINDS = ["archetype", "bait"] as const;
+
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+
+export interface ContentItem {
+  id: string;
+  scope: ContentScope;
+  kind: ContentKind;
+  text: string;
+  sort_order: number;
+  active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ContentItemInput {
+  id?: string;
+  text: string;
+  sort_order?: number;
+  active?: boolean;
+}
+
+export interface ContentItemStats {
+  uses: number;
+  last_used_at: string | null;
+  published_count: number;
+  avg_views: number | null;
+}
+
+export interface WorkspaceContentItem extends ContentItem {
+  origin: ContentScope;
+  stats: ContentItemStats;
+}
+
+export interface WorkspaceMediaAsset extends MediaAsset {
+  origin: MediaScope;
+  stats: {
+    uses: number;
+    last_used_at: string | null;
+  };
+}
+
+export interface ContentWorkspaceResponse {
+  scope: ContentScope;
+  accounts: Array<Pick<Account, "id" | "display_name" | "enabled" | "persona">>;
+  archetypes: WorkspaceContentItem[];
+  baits: WorkspaceContentItem[];
+  media: {
+    cover: WorkspaceMediaAsset[];
+    random: WorkspaceMediaAsset[];
+    listo: WorkspaceMediaAsset[];
+  };
+}
+
 export const MEDIA_CATEGORIES = ["cover", "random", "listo"] as const;
 export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 
