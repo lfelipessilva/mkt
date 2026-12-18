@@ -63,3 +63,9 @@ export const UploadMediaFieldsSchema = z.object({
 });
 
 export type UploadMediaFields = z.infer<typeof UploadMediaFieldsSchema>;
+
+export const SignMediaPathsSchema = z.object({
+  paths: z.array(z.string()).min(1).max(200),
+});
+
+export type SignMediaPaths = z.infer<typeof SignMediaPathsSchema>;

@@ -62,6 +62,7 @@ Painel Web: `http://localhost:3000/`
 | `DISPATCH_WEBHOOK_URL` | Webhook HTTP opcional para evento de envio/despacho | *(opcional)* |
 | `FRONTEND_DIST_DIR` | Caminho personalizado para os estáticos do frontend SPA | `frontend/dist` |
 | `SILO_SERVER_URL` | URL da API do MinIO / Silo S3 | `https://personal-minio.adaygq.easypanel.host` |
+| `SILO_PUBLIC_URL` | URL pública usada para assinar URLs de mídia e carrosséis (fallback: `SILO_SERVER_URL`) | `SILO_SERVER_URL` *(opcional)* |
 | `SILO_BROWSER_REDIRECT_URL` | URL do console web do MinIO / Silo | `https://console-minio.adaygq.easypanel.host` |
 | `SILO_ACCESS_KEY` | Access key do Silo (MinIO) | *(obrigatório para storage remoto)* |
 | `SILO_SECRET_KEY` | Secret key do Silo (MinIO) | *(obrigatório para storage remoto)* |
@@ -126,10 +127,9 @@ Variáveis: `MEDIA_NAMING_LIMIT` (assets por execução, padrão 100), `MEDIA_NA
 ## Scripts & Comandos Úteis
 
 ```bash
-# Testes (backend e frontend)
+# Testes (backend)
 npm test
 npm run test:backend
-npm run test:frontend
 
 # Build de produção
 npm run build

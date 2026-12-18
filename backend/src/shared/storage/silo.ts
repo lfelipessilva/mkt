@@ -8,6 +8,7 @@ import {
   HeadObjectCommand,
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export interface SiloConfig {
   serverUrl: string;
@@ -16,10 +17,13 @@ export interface SiloConfig {
   mediaBucket: string;
   carouselsBucket: string;
   browserRedirectUrl?: string;
+  publicUrl?: string;
 }
 
 let cachedS3Client: S3Client | null = null;
 let cachedConfig: SiloConfig | null = null;
+let cachedSigningS3Client: S3Client | null = null;
+let cachedSigningConfig: SiloConfig | null = null;
 
 interface MockSiloItem {
   body: Buffer;
@@ -56,6 +60,7 @@ export function getSiloConfig(): SiloConfig | null {
         mediaBucket: process.env.SILO_MEDIA_BUCKET || "media",
         carouselsBucket: process.env.SILO_CAROUSELS_BUCKET || "carousels",
         browserRedirectUrl: process.env.SILO_BROWSER_REDIRECT_URL,
+        publicUrl: process.env.SILO_PUBLIC_URL?.replace(/\/+$/, ""),
       };
     }
     return null;
@@ -68,6 +73,7 @@ export function getSiloConfig(): SiloConfig | null {
     mediaBucket: process.env.SILO_MEDIA_BUCKET || "media",
     carouselsBucket: process.env.SILO_CAROUSELS_BUCKET || "carousels",
     browserRedirectUrl: process.env.SILO_BROWSER_REDIRECT_URL,
+    publicUrl: process.env.SILO_PUBLIC_URL?.replace(/\/+$/, ""),
   };
 }
 
@@ -102,6 +108,87 @@ export function getSiloClient(): S3Client {
   }
 
   return cachedS3Client;
+}
+
+function getSignedUrlClient(): S3Client {
+  const config = getSiloConfig();
+  if (!config) {
+    throw new Error("Silo is not configured (missing SILO_SERVER_URL, SILO_ACCESS_KEY, or SILO_SECRET_KEY)");
+  }
+
+  const endpoint = config.publicUrl || config.serverUrl;
+  if (
+    !cachedSigningS3Client ||
+    !cachedSigningConfig ||
+    (cachedSigningConfig.publicUrl || cachedSigningConfig.serverUrl) !== endpoint ||
+    cachedSigningConfig.accessKey !== config.accessKey ||
+    cachedSigningConfig.secretKey !== config.secretKey
+  ) {
+    cachedSigningS3Client = new S3Client({
+      endpoint,
+      region: "us-east-1",
+      credentials: {
+        accessKeyId: config.accessKey,
+        secretAccessKey: config.secretKey,
+      },
+      forcePathStyle: true,
+    });
+    cachedSigningConfig = config;
+  }
+
+  return cachedSigningS3Client;
+}
+
+export function resetSignedUrlClients(): void {
+  cachedSigningS3Client = null;
+  cachedSigningConfig = null;
+}
+
+const DEFAULT_SIGNED_URL_EXPIRES_IN = 3600;
+
+function normalizeMediaKey(key: string): string {
+  const clean = key.replace(/^\/+/, "").replace(/\\/g, "/");
+  return clean.startsWith("media/") ? clean.slice(6) : clean;
+}
+
+/**
+ * Generate a presigned GET URL for a media object in the Silo media bucket.
+ * Signs locally; it does not check whether the object exists.
+ */
+export async function signMediaUrl(
+  storagePath: string,
+  expiresInSeconds: number = DEFAULT_SIGNED_URL_EXPIRES_IN
+): Promise<string> {
+  const config = getSiloConfig();
+  if (!config) {
+    throw new Error("Silo is not configured (missing SILO_SERVER_URL, SILO_ACCESS_KEY, or SILO_SECRET_KEY)");
+  }
+  const bucket = config.mediaBucket || "media";
+  return getSignedUrl(
+    getSignedUrlClient(),
+    new GetObjectCommand({ Bucket: bucket, Key: normalizeMediaKey(storagePath) }),
+    { expiresIn: expiresInSeconds }
+  );
+}
+
+/**
+ * Generate a presigned GET URL for a carousel object in the Silo carousels bucket.
+ * Signs locally; it does not check whether the object exists.
+ */
+export async function signCarouselUrl(
+  storagePath: string,
+  expiresInSeconds: number = DEFAULT_SIGNED_URL_EXPIRES_IN
+): Promise<string> {
+  const config = getSiloConfig();
+  if (!config) {
+    throw new Error("Silo is not configured (missing SILO_SERVER_URL, SILO_ACCESS_KEY, or SILO_SECRET_KEY)");
+  }
+  const bucket = config.carouselsBucket || "carousels";
+  return getSignedUrl(
+    getSignedUrlClient(),
+    new GetObjectCommand({ Bucket: bucket, Key: normalizeCarouselKey(storagePath) }),
+    { expiresIn: expiresInSeconds }
+  );
 }
 
 /**

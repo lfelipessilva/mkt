@@ -189,6 +189,6 @@
 
 ### Task 7: Verificação final
 
-- [ ] Rodar `npm --prefix frontend run build` e `cd backend && npm run build`.
-- [ ] Rodar testes de backend relevantes: `cd backend && DATABASE_URL= NODE_ENV=test npx tsx --test tests/media/sign.test.ts tests/media/routes.test.ts` (e suíte completa se o ambiente permitir).
-- [ ] Conferir manualmente: trocar contas na Galeria/Desempenho (sem spinner de página inteira em contexto já visitado), abrir imagens (Network mostra requisições diretas ao host do Silo, não `/api/v1/media/file`), recarregar aba (chunk lazy).
+- [x] Rodar `npm --prefix frontend run build` e `cd backend && npm run build`.
+- [x] Rodar testes de backend relevantes: `cd backend && DATABASE_URL= NODE_ENV=test npx tsx --test tests/media/sign.test.ts tests/media/routes.test.ts` (e suíte completa se o ambiente permitir).
+- [x] Conferir manualmente: trocar contas na Galeria/Desempenho (sem spinner de página inteira em contexto já visitado), abrir imagens (Network mostra requisições diretas ao host do Silo, não `/api/v1/media/file`), recarregar aba (chunk lazy).

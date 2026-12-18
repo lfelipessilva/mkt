@@ -1,7 +1,13 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  useInfiniteQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { useAccount } from "../context";
 import type { Account, CarouselRun, CarouselSlide } from "../types";
-import { getCarouselRuns, generateCarousels, pollGenerationJob } from "../api";
+import { getCarouselRun, generateCarousels, pollGenerationJob } from "../api";
+import { galleryRunsQueryOptions } from "../queries";
 import { RunCard } from "../components/RunCard";
 import { ManualTikTokModal } from "../components/ManualTikTokModal";
 import { Images, RefreshCw, Search, Sparkles, X } from "lucide-react";
@@ -111,16 +117,6 @@ export function filterRunsByAccount(
   return runs.filter((r) => r.account_id === selectedAccountId);
 }
 
-export function filterRunsByStatus(
-  runs: CarouselRun[],
-  status: string
-): CarouselRun[] {
-  if (!status || status === "all") {
-    return runs;
-  }
-  return runs.filter((r) => r.status === status);
-}
-
 export function filterRunsBySearch(
   runs: CarouselRun[],
   searchQuery: string
@@ -162,38 +158,58 @@ export interface GalleryPageProps {
 
 export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.Element {
   const { selectedAccountId, selectedAccount, accounts } = useAccount();
-
-  const [runs, setRuns] = useState<CarouselRun[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [activeModalRun, setActiveModalRun] = useState<CarouselRun | null>(null);
 
+  const [pinnedRun, setPinnedRun] = useState<CarouselRun | null>(null);
+  const [pinnedMissing, setPinnedMissing] = useState(false);
+  const [lookupRefreshKey, setLookupRefreshKey] = useState(0);
+  const pinnedLookupRef = useRef<string | null>(null);
+  const pinnedLookupSeqRef = useRef(0);
+  const focusedRunIdRef = useRef(focusedRunId);
+  focusedRunIdRef.current = focusedRunId;
+  const statusFilterRef = useRef(statusFilter);
+  statusFilterRef.current = statusFilter;
+
   const { toast, showToast, dismissToast } = useToast();
 
-  const loadRuns = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getCarouselRuns({
-        accountId: selectedAccountId !== "all" ? selectedAccountId : undefined,
-      });
-      setRuns(data);
-    } catch (err: any) {
-      setError(err.message || "Erro ao carregar galeria de carrosséis");
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedAccountId]);
+  const {
+    data,
+    isPending: loading,
+    isFetching,
+    error: queryError,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    refetch,
+  } = useInfiniteQuery(galleryRunsQueryOptions(selectedAccountId, statusFilter));
 
-  useEffect(() => {
-    loadRuns();
-  }, [loadRuns]);
+  const runs = useMemo(() => data?.pages.flat() ?? [], [data]);
+  const runsRef = useRef(runs);
+  runsRef.current = runs;
+  const error = queryError
+    ? queryError instanceof Error
+      ? queryError.message
+      : "Erro ao carregar galeria de carrosséis"
+    : null;
+
+  const invalidateGallery = () =>
+    queryClient.invalidateQueries({ queryKey: ["carousel-runs"] });
+
+  const handleRefreshGallery = () => {
+    // Allow a previously failed/missing deep-link lookup to be retried on refresh.
+    pinnedLookupSeqRef.current += 1;
+    pinnedLookupRef.current = null;
+    setPinnedMissing(false);
+    setLookupRefreshKey((key) => key + 1);
+    void invalidateGallery();
+  };
 
   const handleOpenManualModal = (run: CarouselRun) => {
     setActiveModalRun(run);
@@ -201,8 +217,22 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
   };
 
   const handleRunUpdated = (updatedRun: CarouselRun) => {
-    setRuns((prev) =>
-      prev.map((r) => (r.id === updatedRun.id ? { ...r, ...updatedRun } : r))
+    queryClient.setQueriesData<InfiniteData<CarouselRun[]>>(
+      { queryKey: ["carousel-runs"] },
+      (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) =>
+            page.map((r) =>
+              r.id === updatedRun.id ? { ...r, ...updatedRun } : r
+            )
+          ),
+        };
+      }
+    );
+    setPinnedRun((prev) =>
+      prev && prev.id === updatedRun.id ? { ...prev, ...updatedRun } : prev
     );
   };
 
@@ -226,7 +256,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
         selectedAccountId,
         accounts,
         onToast: showToast,
-        onRefresh: loadRuns,
+        onRefresh: invalidateGallery,
       });
     } finally {
       setIsGenerating(false);
@@ -241,18 +271,105 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
     return map;
   }, [accounts]);
 
+  // Search and account filters only apply to the pages loaded so far; deeper
+  // matches are found as more pages are fetched via "Carregar mais".
   const filteredRuns = useMemo(() => {
     let list = filterRunsByAccount(runs, selectedAccountId);
-    list = filterRunsByStatus(list, statusFilter);
     list = filterRunsBySearch(list, searchQuery);
     return list;
-  }, [runs, selectedAccountId, statusFilter, searchQuery]);
+  }, [runs, selectedAccountId, searchQuery]);
 
-  const { showMissingBanner } = checkFocusedRunVisibility(
+  // Reset the pinned-run lookup whenever the deep-linked run or active status
+  // filter changes, invalidating any in-flight lookup from the previous lookup.
+  useEffect(() => {
+    pinnedLookupSeqRef.current += 1;
+    pinnedLookupRef.current = null;
+    setPinnedRun(null);
+    setPinnedMissing(false);
+    return () => {
+      pinnedLookupSeqRef.current += 1;
+    };
+  }, [focusedRunId, statusFilter]);
+
+  // If the focused run is not in the loaded pages, fetch it once by id.
+  // The fallback lookup only runs on the unfiltered ("all") tab so it never
+  // bypasses the server-side status filter or replaces the missing banner.
+  useEffect(() => {
+    if (!focusedRunId || loading) return;
+    if (statusFilter !== "all") {
+      pinnedLookupRef.current = null;
+      setPinnedRun(null);
+      setPinnedMissing(false);
+      return;
+    }
+    if (isRunInView(runs, focusedRunId)) {
+      // Re-arm the lookup so it can run again if the run later disappears
+      // from the loaded pages (e.g. after a refetch).
+      pinnedLookupRef.current = null;
+      setPinnedRun(null);
+      setPinnedMissing(false);
+      return;
+    }
+    if (pinnedLookupRef.current === focusedRunId) return;
+
+    pinnedLookupRef.current = focusedRunId;
+    const requestId = focusedRunId;
+    const requestToken = pinnedLookupSeqRef.current;
+    setPinnedMissing(false);
+
+    const isStaleLookup = () =>
+      pinnedLookupSeqRef.current !== requestToken ||
+      focusedRunIdRef.current !== requestId ||
+      statusFilterRef.current !== "all";
+
+    getCarouselRun(requestId)
+      .then((run) => {
+        if (isStaleLookup()) return;
+        if (isRunInView(runsRef.current, requestId)) {
+          // The run has landed in the loaded pages while the lookup was in
+          // flight; clear the pin to avoid rendering a duplicate focused card.
+          pinnedLookupRef.current = null;
+          setPinnedRun(null);
+          setPinnedMissing(false);
+          return;
+        }
+        setPinnedRun(run);
+        setPinnedMissing(false);
+      })
+      .catch(() => {
+        if (isStaleLookup()) return;
+        if (isRunInView(runsRef.current, requestId)) {
+          pinnedLookupRef.current = null;
+          setPinnedRun(null);
+          setPinnedMissing(false);
+          return;
+        }
+        setPinnedRun(null);
+        setPinnedMissing(true);
+      });
+  }, [focusedRunId, loading, runs, statusFilter, lookupRefreshKey]);
+
+  const focusedInLoadedRuns = isRunInView(runs, focusedRunId);
+  const { showMissingBanner: filteredMissingBanner } = checkFocusedRunVisibility(
     filteredRuns,
     focusedRunId,
     loading
   );
+  const showMissingBanner = Boolean(
+    focusedRunId &&
+      !loading &&
+      (pinnedMissing ||
+        (focusedInLoadedRuns && filteredMissingBanner) ||
+        (statusFilter !== "all" && !focusedInLoadedRuns))
+  );
+  // Never render the pinned card alongside the same run in the loaded grid,
+  // and never show a pin belonging to another status tab.
+  const visiblePinnedRun =
+    pinnedRun &&
+    statusFilter === "all" &&
+    !isRunInView(runs, pinnedRun.id)
+      ? pinnedRun
+      : null;
 
   useEffect(() => {
     if (!focusedRunId || loading) return;
@@ -263,7 +380,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [focusedRunId, loading, filteredRuns]);
+  }, [focusedRunId, loading, filteredRuns, pinnedRun]);
 
   const generateLabel = isGenerating
     ? "Gerando carrossel..."
@@ -282,6 +399,30 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
     </Button>
   );
 
+  const renderRunCard = (run: CarouselRun, isFocused: boolean) => (
+    <RunCard
+      key={run.id}
+      run={run}
+      account={accountsById.get(run.account_id)}
+      metrics={
+        (run as any).metrics ||
+        ((run as any).views !== undefined
+          ? {
+              views: (run as any).views,
+              likes: (run as any).likes,
+              comments: (run as any).comments,
+              shares: (run as any).shares,
+            }
+          : undefined)
+      }
+      isFocused={isFocused}
+      onDispatched={handleRunUpdated}
+      onOpenManualPublish={handleOpenManualModal}
+      onRunUpdated={handleRunUpdated}
+      onToast={showToast}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-5" data-testid="gallery-page">
       <Toast toast={toast} onClose={dismissToast} />
@@ -295,15 +436,15 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
             {generateButton}
             <Button
               variant="secondary"
-              onClick={loadRuns}
-              disabled={loading || isGenerating}
+              onClick={handleRefreshGallery}
+              disabled={isFetching || isGenerating}
             >
               <RefreshCw
                 className={
-                  loading ? "h-3.5 w-3.5 animate-spin text-blue-600" : "h-3.5 w-3.5"
+                  isFetching ? "h-3.5 w-3.5 animate-spin text-blue-600" : "h-3.5 w-3.5"
                 }
               />
-              <span>{loading ? "Carregando..." : "Atualizar"}</span>
+              <span>{isFetching ? "Carregando..." : "Atualizar"}</span>
             </Button>
           </>
         }
@@ -366,18 +507,29 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
         <InlineAlert tone="error">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>{error}</span>
-            <Button variant="outline" size="sm" onClick={loadRuns}>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
               Tentar novamente
             </Button>
           </div>
         </InlineAlert>
       )}
 
+      {visiblePinnedRun && (
+        <section className="flex flex-col gap-3" data-testid="focused-run-pinned-section">
+          <h2 className="text-sm font-semibold text-slate-700">
+            Carrossel referenciado
+          </h2>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {renderRunCard(visiblePinnedRun, true)}
+          </div>
+        </section>
+      )}
+
       {loading && runs.length === 0 && (
         <LoadingState label="Carregando carrosséis..." />
       )}
 
-      {!loading && filteredRuns.length === 0 && !error && (
+      {!loading && filteredRuns.length === 0 && !error && !visiblePinnedRun && (
         <EmptyState
           icon={<Images className="h-5 w-5" />}
           title="Nenhum carrossel encontrado"
@@ -393,30 +545,23 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
       )}
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {filteredRuns.map((run) => (
-          <RunCard
-            key={run.id}
-            run={run}
-            account={accountsById.get(run.account_id)}
-            metrics={
-              (run as any).metrics ||
-              ((run as any).views !== undefined
-                ? {
-                    views: (run as any).views,
-                    likes: (run as any).likes,
-                    comments: (run as any).comments,
-                    shares: (run as any).shares,
-                  }
-                : undefined)
-            }
-            isFocused={Boolean(focusedRunId && run.id === focusedRunId)}
-            onDispatched={handleRunUpdated}
-            onOpenManualPublish={handleOpenManualModal}
-            onRunUpdated={handleRunUpdated}
-            onToast={showToast}
-          />
-        ))}
+        {filteredRuns.map((run) =>
+          renderRunCard(run, Boolean(focusedRunId && run.id === focusedRunId))
+        )}
       </div>
+
+      {hasNextPage && (
+        <div className="flex justify-center">
+          <Button
+            variant="secondary"
+            onClick={() => void fetchNextPage()}
+            disabled={isFetchingNextPage}
+            isLoading={isFetchingNextPage}
+          >
+            Carregar mais
+          </Button>
+        </div>
+      )}
 
       <ManualTikTokModal
         isOpen={modalOpen}

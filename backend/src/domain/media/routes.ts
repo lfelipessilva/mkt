@@ -6,6 +6,8 @@ import {
   uploadMediaToSilo,
   getMediaStreamFromSilo,
   getCarouselStreamFromSilo,
+  signMediaUrl,
+  signCarouselUrl,
 } from "../../shared/storage/silo.js";
 import {
   contentTypeForPath,
@@ -30,6 +32,7 @@ import {
   DeleteMediaSchema,
   GetMediaFileQuerySchema,
   MediaCategorySchema,
+  SignMediaPathsSchema,
 } from "./schemas.js";
 import { ContentScopeSchema, type ContentScope } from "../archetypes/schemas.js";
 
@@ -50,6 +53,8 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
       throw new AppError("Silo storage is not configured", 503, "silo_disabled");
     }
 
+    reply.header("Cache-Control", "private, max-age=3600");
+
     try {
       if (isCarouselStoragePath(raw)) {
         const siloRes = await getCarouselStreamFromSilo(raw);
@@ -65,6 +70,41 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
     } catch {
       throw new AppError(`File not found: '${parsed.data.path}'`, 404, "not_found");
     }
+  });
+
+  // POST /api/v1/media/sign
+  app.post("/sign", async (request, reply) => {
+    const parsed = SignMediaPathsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError(
+        parsed.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join(", "),
+        400,
+        "validation_error"
+      );
+    }
+
+    if (!isSiloEnabled()) {
+      throw new AppError("Silo storage is not configured", 503, "silo_disabled");
+    }
+
+    const urls: Record<string, string> = {};
+    for (const requestedPath of parsed.data.paths) {
+      const raw = requestedPath.trim().replace(/\\/g, "/");
+      if (
+        !raw ||
+        raw.includes("..") ||
+        (raw.startsWith("/") && !raw.startsWith("/output/"))
+      ) {
+        continue;
+      }
+      urls[requestedPath] = isCarouselStoragePath(raw)
+        ? await signCarouselUrl(raw)
+        : await signMediaUrl(raw);
+    }
+
+    return reply.send({ urls });
   });
 
   // GET /api/v1/media?scope=&category=

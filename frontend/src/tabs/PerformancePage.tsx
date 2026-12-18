@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../context";
 import type {
   TikTokPerformanceItem,
@@ -7,7 +8,8 @@ import type {
   TikTokPost,
   Account,
 } from "../types";
-import { getTikTokPerformance, syncTikTok } from "../api";
+import { syncTikTok } from "../api";
+import { performanceQueryOptions, queryKeys } from "../queries";
 import { ManualTikTokModal } from "../components/ManualTikTokModal";
 import { PerformanceChart } from "../components/PerformanceChart";
 import { PerformanceCard, buildPerformanceRun } from "../components/PerformanceCard";
@@ -149,10 +151,20 @@ export function computePerformanceStats(items: TikTokPerformanceItem[]): Perform
 
 export function PerformancePage(): React.JSX.Element {
   const { selectedAccountId, selectedAccount, accounts } = useAccount();
+  const queryClient = useQueryClient();
 
-  const [items, setItems] = useState<TikTokPerformanceItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: items = [],
+    isPending: loading,
+    isFetching,
+    error: queryError,
+    refetch,
+  } = useQuery(performanceQueryOptions);
+  const error = queryError
+    ? queryError instanceof Error
+      ? queryError.message
+      : "Erro ao carregar dados de desempenho do TikTok"
+    : null;
 
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
 
@@ -166,26 +178,8 @@ export function PerformancePage(): React.JSX.Element {
 
   const { toast, showToast, dismissToast } = useToast();
 
-  const loadPerformance = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getTikTokPerformance({
-        accountId: selectedAccountId !== "all" ? selectedAccountId : undefined,
-        sort: sortField,
-        order: sortOrder,
-      });
-      setItems(data);
-    } catch (err: any) {
-      setError(err.message || "Erro ao carregar dados de desempenho do TikTok");
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedAccountId, sortField, sortOrder]);
-
-  useEffect(() => {
-    loadPerformance();
-  }, [loadPerformance]);
+  const invalidatePerformance = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.performance });
 
   const handleSyncTikTok = async () => {
     if (isSyncing) return;
@@ -196,7 +190,7 @@ export function PerformancePage(): React.JSX.Element {
         const reason =
           result.errors?.[0]?.error || "erro desconhecido na sincronização";
         showToast(`Erro na sincronização: ${reason}`, "error");
-        await loadPerformance();
+        await invalidatePerformance();
         return;
       }
       showToast(
@@ -205,7 +199,7 @@ export function PerformancePage(): React.JSX.Element {
           : `Sincronização TikTok concluída: ${result.posts_updated} atualizados, ${result.skipped_manual} manuais mantidos.`,
         "info"
       );
-      await loadPerformance();
+      await invalidatePerformance();
     } catch (err: any) {
       showToast(`Erro na sincronização: ${err.message || String(err)}`, "error");
     } finally {
@@ -229,7 +223,7 @@ export function PerformancePage(): React.JSX.Element {
 
   const handleModalSuccess = (_run: CarouselRun, _post: TikTokPost) => {
     showToast("Métricas atualizadas com sucesso!", "success");
-    loadPerformance();
+    void invalidatePerformance();
   };
 
   const accountsById = useMemo(() => {
@@ -279,13 +273,13 @@ export function PerformancePage(): React.JSX.Element {
               />
               <span>{isSyncing ? "Sincronizando..." : "Sincronizar TikTok"}</span>
             </Button>
-            <Button variant="secondary" onClick={loadPerformance} disabled={loading}>
+            <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
               <RefreshCw
                 className={
-                  loading ? "h-3.5 w-3.5 animate-spin text-blue-600" : "h-3.5 w-3.5"
+                  isFetching ? "h-3.5 w-3.5 animate-spin text-blue-600" : "h-3.5 w-3.5"
                 }
               />
-              <span>{loading ? "Carregando..." : "Atualizar"}</span>
+              <span>{isFetching ? "Carregando..." : "Atualizar"}</span>
             </Button>
           </>
         }
@@ -405,7 +399,7 @@ export function PerformancePage(): React.JSX.Element {
         <InlineAlert tone="error">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>{error}</span>
-            <Button variant="outline" size="sm" onClick={loadPerformance}>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
               Tentar novamente
             </Button>
           </div>

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../context";
 import {
   MEDIA_SCOPES,
@@ -15,6 +16,7 @@ import {
   deleteMedia,
   namePendingMedia,
 } from "../../api";
+import { queryKeys } from "../../queries";
 import { AuthImage } from "../../components/AuthImage";
 import { FolderArchive, Sparkles, Trash2, UploadCloud, X } from "lucide-react";
 import {
@@ -100,8 +102,7 @@ export function MediaPage(): React.JSX.Element {
     }
   }, [validCategories, activeCategory]);
 
-  const [assets, setAssets] = useState<MediaAsset[]>([]);
-  const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
   const [uploading, setUploading] = useState(false);
   const [namingPending, setNamingPending] = useState(false);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
@@ -118,33 +119,29 @@ export function MediaPage(): React.JSX.Element {
 
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const loadMedia = useCallback(async (options?: { keepFeedback?: boolean }) => {
-    setLoading(true);
-    if (!options?.keepFeedback) {
-      setFeedback(null);
-    }
-    try {
-      const data = await getMedia({
-        scope: activeScope,
-        category: activeCategory,
-      });
-      setAssets(data);
-    } catch (err) {
-      setFeedback({
-        tone: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Erro ao carregar arquivos de mídia",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [activeScope, activeCategory]);
+  const {
+    data: assets = [],
+    isPending: loading,
+    error: queryError,
+  } = useQuery({
+    queryKey: queryKeys.media(activeScope, activeCategory),
+    queryFn: () => getMedia({ scope: activeScope, category: activeCategory }),
+  });
 
   useEffect(() => {
-    void loadMedia();
-  }, [loadMedia]);
+    if (!queryError) return;
+    setFeedback({
+      tone: "error",
+      message:
+        queryError instanceof Error
+          ? queryError.message
+          : "Erro ao carregar arquivos de mídia",
+    });
+  }, [queryError]);
+
+  useEffect(() => {
+    setFeedback(null);
+  }, [activeScope, activeCategory]);
 
   // Create and revoke object URLs for the local previews.
   useEffect(() => {
@@ -213,10 +210,6 @@ export function MediaPage(): React.JSX.Element {
           successCount++;
           uploadedBytes += uploaded.byte_size ?? 0;
           if (uploaded.ai_name_pending) queuedForNamingCount++;
-          setAssets((prev) => [
-            uploaded,
-            ...prev.filter((a) => a.storage_path !== uploaded.storage_path),
-          ]);
         } catch (err) {
           failedFiles.push(file);
           errors.push(
@@ -238,6 +231,12 @@ export function MediaPage(): React.JSX.Element {
     setUploading(false);
     setUploadProgress(null);
     setSelectedFiles(failedFiles);
+
+    if (successCount > 0) {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.media(activeScope, activeCategory),
+      });
+    }
 
     if (successCount === 0) {
       setFeedback({
@@ -277,7 +276,9 @@ export function MediaPage(): React.JSX.Element {
         setFeedback({ tone: "warning", message: result.skippedReason });
         return;
       }
-      await loadMedia({ keepFeedback: true });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.media(activeScope, activeCategory),
+      });
       setFeedback({
         tone: "success",
         message: `Nomeação concluída: ${result.named} renomeada(s), ${result.unchanged} já correta(s), ${result.failed} falha(s) de ${result.processed} processada(s).`,
@@ -305,9 +306,9 @@ export function MediaPage(): React.JSX.Element {
     setFeedback(null);
     try {
       await deleteMedia(asset.storage_path);
-      setAssets((prev) =>
-        prev.filter((a) => a.storage_path !== asset.storage_path)
-      );
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.media(activeScope, activeCategory),
+      });
       setFeedback({
         tone: "success",
         message: `Arquivo "${asset.filename}" excluído com sucesso!`,

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, createContext, useContext } from "react";
 import { getToken, setToken, clearToken, verifyToken } from "../api";
+import { clearSignedUrlCache } from "../signed-url-cache";
 import { ShieldCheck, KeyRound } from "lucide-react";
 import { Button, Field, InlineAlert, Input } from "../ui";
 
@@ -64,6 +65,7 @@ export function LoginGate({ children }: LoginGateProps): React.JSX.Element {
 
   const handleLogout = () => {
     clearToken();
+    clearSignedUrlCache();
     setStoredToken(null);
   };
 

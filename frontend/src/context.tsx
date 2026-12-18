@@ -1,66 +1,14 @@
 import React, {
   createContext,
   useContext,
-  useEffect,
-  useReducer,
   useCallback,
   useMemo,
+  useState,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Account, AccountContextValue } from "./types";
 import { getAccounts } from "./api";
-
-export interface AccountState {
-  selectedAccountId: string; // "all" | accountId
-  accounts: Account[];
-  loading: boolean;
-  error: string | null;
-}
-
-export const initialAccountState: AccountState = {
-  selectedAccountId: "all",
-  accounts: [],
-  loading: false,
-  error: null,
-};
-
-export type AccountAction =
-  | { type: "SET_ACCOUNT"; payload: string }
-  | { type: "SET_ACCOUNTS"; payload: Account[] }
-  | { type: "SET_LOADING"; payload: boolean }
-  | { type: "SET_ERROR"; payload: string | null };
-
-export function accountReducer(
-  state: AccountState,
-  action: AccountAction
-): AccountState {
-  switch (action.type) {
-    case "SET_ACCOUNT":
-      return {
-        ...state,
-        selectedAccountId: action.payload,
-      };
-    case "SET_ACCOUNTS":
-      return {
-        ...state,
-        accounts: action.payload,
-        loading: false,
-        error: null,
-      };
-    case "SET_LOADING":
-      return {
-        ...state,
-        loading: action.payload,
-      };
-    case "SET_ERROR":
-      return {
-        ...state,
-        error: action.payload,
-        loading: false,
-      };
-    default:
-      return state;
-  }
-}
+import { queryKeys } from "./queries";
 
 export function resolveSelectedAccount(
   accounts: Account[],
@@ -81,49 +29,46 @@ export function AccountProvider({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const [state, dispatch] = useReducer(accountReducer, initialAccountState);
+  const queryClient = useQueryClient();
+  const [selectedAccountId, setSelectedAccountId] = useState("all");
+
+  const accountsQuery = useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: getAccounts,
+  });
+
+  const accounts = accountsQuery.data ?? [];
 
   const reloadAccounts = useCallback(async () => {
-    dispatch({ type: "SET_LOADING", payload: true });
-    try {
-      const data = await getAccounts();
-      dispatch({ type: "SET_ACCOUNTS", payload: data });
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Erro ao carregar contas";
-      dispatch({ type: "SET_ERROR", payload: message });
-    }
-  }, []);
-
-  useEffect(() => {
-    void reloadAccounts();
-  }, [reloadAccounts]);
-
-  const setSelectedAccountId = useCallback((id: string) => {
-    dispatch({ type: "SET_ACCOUNT", payload: id });
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+  }, [queryClient]);
 
   const selectedAccount = useMemo(() => {
-    return resolveSelectedAccount(state.accounts, state.selectedAccountId);
-  }, [state.accounts, state.selectedAccountId]);
+    return resolveSelectedAccount(accounts, selectedAccountId);
+  }, [accounts, selectedAccountId]);
+
+  const error = accountsQuery.error
+    ? accountsQuery.error instanceof Error
+      ? accountsQuery.error.message
+      : "Erro ao carregar contas"
+    : null;
 
   const value: AccountContextValue = useMemo(
     () => ({
-      selectedAccountId: state.selectedAccountId,
+      selectedAccountId,
       setSelectedAccountId,
-      accounts: state.accounts,
+      accounts,
       selectedAccount,
-      loading: state.loading,
-      error: state.error,
+      loading: accountsQuery.isPending,
+      error,
       reloadAccounts,
     }),
     [
-      state.selectedAccountId,
-      setSelectedAccountId,
-      state.accounts,
+      selectedAccountId,
+      accounts,
       selectedAccount,
-      state.loading,
-      state.error,
+      accountsQuery.isPending,
+      error,
       reloadAccounts,
     ]
   );

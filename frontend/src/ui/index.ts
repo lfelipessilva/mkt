@@ -17,6 +17,8 @@ export { EmptyState, LoadingState } from "./EmptyState";
 export type { EmptyStateProps } from "./EmptyState";
 export { Spinner } from "./Spinner";
 export type { SpinnerProps } from "./Spinner";
+export { Skeleton } from "./Skeleton";
+export type { SkeletonProps } from "./Skeleton";
 export { Toast, useToast } from "./Toast";
 export type { ToastMessage, ToastProps, ToastType } from "./Toast";
 export {
