@@ -48,19 +48,19 @@ export function SectionCard({
   const compact = padding === "sm";
 
   return (
-    <Card className={cn(compact ? "p-2.5" : "p-4", className)} {...props}>
+    <Card className={cn(compact ? "p-3" : "p-4", className)} {...props}>
       <div
         className={cn(
           "flex flex-col sm:flex-row sm:items-center sm:justify-between",
-          compact ? "gap-1.5" : "gap-2"
+          compact ? "gap-2" : "gap-2.5"
         )}
       >
-        <div className={cn("flex min-w-0 items-center", compact ? "gap-1.5" : "gap-2")}>
+        <div className={cn("flex min-w-0 items-center", compact ? "gap-2" : "gap-2.5")}>
           {icon && (
             <div
               className={cn(
                 "flex flex-none items-center justify-center rounded-md bg-blue-50 text-blue-600",
-                compact ? "h-6 w-6" : "h-8 w-8"
+                compact ? "h-7 w-7" : "h-8 w-8"
               )}
             >
               {icon}
@@ -70,13 +70,13 @@ export function SectionCard({
             <h3
               className={cn(
                 "font-semibold tracking-tight text-slate-900",
-                compact ? "text-xs leading-6" : "text-sm"
+                compact ? "text-sm leading-6" : "text-[15px]"
               )}
             >
               {title}
             </h3>
             {description && (
-              <p className="mt-0.5 text-[10px] leading-snug text-slate-500">
+              <p className="mt-0.5 text-xs leading-snug text-slate-500">
                 {description}
               </p>
             )}
@@ -89,7 +89,7 @@ export function SectionCard({
         )}
       </div>
       {children && (
-        <div className={cn(compact ? "mt-1.5" : "mt-3", contentClassName)}>
+        <div className={cn(compact ? "mt-2" : "mt-3", contentClassName)}>
           {children}
         </div>
       )}

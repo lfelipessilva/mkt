@@ -7,6 +7,7 @@ import type {
 } from "../../types";
 import { deleteMedia, namePendingMedia, uploadMedia } from "../../api";
 import { AuthImage } from "../AuthImage";
+import { SlideLightboxModal } from "../SlideLightboxModal";
 import {
   Badge,
   Button,
@@ -88,6 +89,7 @@ interface AssetCardProps {
   readOnly?: boolean;
   deleting?: boolean;
   onDelete?: (asset: WorkspaceMediaAsset) => void;
+  onPreview?: () => void;
 }
 
 function AssetCard({
@@ -96,6 +98,7 @@ function AssetCard({
   readOnly = false,
   deleting = false,
   onDelete,
+  onPreview,
 }: AssetCardProps): React.JSX.Element {
   const showOrigin = asset.origin !== scope;
   const canDelete =
@@ -103,8 +106,17 @@ function AssetCard({
 
   return (
     <div
-      className="group relative aspect-[4/5] overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+      className="group relative aspect-[4/5] cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
       title={`${asset.filename} · ${formatBytes(asset.byte_size)} · ${asset.stats.uses} usos`}
+      role={onPreview ? "button" : undefined}
+      tabIndex={onPreview ? 0 : undefined}
+      onClick={onPreview}
+      onKeyDown={(event) => {
+        if (onPreview && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          onPreview();
+        }
+      }}
     >
       <AuthImage
         storagePath={asset.storage_path}
@@ -149,7 +161,10 @@ function AssetCard({
             className="flex h-5 w-5 items-center justify-center rounded bg-slate-900/65 text-white opacity-0 transition-opacity hover:bg-red-600 group-hover:opacity-100 disabled:opacity-50"
             title="Excluir mídia"
             disabled={deleting}
-            onClick={() => onDelete(asset)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDelete(asset);
+            }}
             aria-label={`Excluir ${asset.filename}`}
           >
             <Trash2 className="h-3 w-3" />
@@ -158,10 +173,10 @@ function AssetCard({
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent px-1.5 pb-1 pt-4">
-        <p className="truncate text-[9px] font-medium leading-tight text-white">
+        <p className="truncate text-[10px] font-medium leading-tight text-white">
           {asset.filename}
         </p>
-        <p className="truncate text-[8px] leading-tight text-white/75">
+        <p className="truncate text-[9px] leading-tight text-white/75">
           {asset.stats.uses} usos · {formatShortDate(asset.stats.last_used_at)}
         </p>
       </div>
@@ -182,6 +197,7 @@ export function MediaLibraryPanel({
     categories[0] ?? "random"
   );
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const fileInputId = useId();
 
   useEffect(() => {
@@ -230,6 +246,14 @@ export function MediaLibraryPanel({
 
   const assets = itemsByCategory[category] ?? [];
   const sharedAssets = sharedItemsByCategory?.[category] ?? [];
+  const previewAssets = [...assets, ...sharedAssets];
+  const previewSlides = previewAssets.map((asset, index) => ({
+    id: `${asset.id}-${index}`,
+    run_id: asset.id,
+    position: index + 1,
+    storage_path: asset.storage_path,
+    media_id: asset.id,
+  }));
   const pendingNamingCount = assets.filter(
     (asset) => asset.scope === scope && asset.ai_name_status === "pending"
   ).length;
@@ -396,9 +420,10 @@ export function MediaLibraryPanel({
     : 0;
 
   return (
-    <SectionCard
-      padding="sm"
-      title={
+    <>
+      <SectionCard
+        padding="sm"
+        title={
         <span className="inline-flex items-center gap-1 text-xs">
           {title}
           <span className="text-[10px] font-normal text-slate-400">
@@ -445,7 +470,7 @@ export function MediaLibraryPanel({
         </div>
       }
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         {feedback && (
           <InlineAlert
             tone={feedback.tone}
@@ -490,7 +515,7 @@ export function MediaLibraryPanel({
               </div>
 
               {filePreviews.length > 0 && (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap gap-2">
                     {filePreviews.map((preview, index) => (
                       <div
@@ -529,7 +554,7 @@ export function MediaLibraryPanel({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                 <CheckboxField
                   label="Minificar (1080×1920)"
                   checked={compress}
@@ -586,39 +611,49 @@ export function MediaLibraryPanel({
             Nenhuma imagem em {title.toLowerCase()} / {CATEGORY_LABELS[category]}.
           </div>
         ) : (
-          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
-            {assets.map((asset) => (
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+            {assets.map((asset, index) => (
               <AssetCard
                 key={asset.storage_path}
                 asset={asset}
                 scope={scope}
                 deleting={deletingPath === asset.storage_path}
                 onDelete={(target) => void handleDelete(target)}
+                onPreview={() => setPreviewIndex(index)}
               />
             ))}
           </div>
         )}
 
         {sharedAssets.length > 0 && (
-          <details className="rounded-md border border-slate-200 bg-slate-50/70 p-1.5 text-[11px]">
+          <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs">
             <summary className="flex cursor-pointer flex-wrap items-center gap-1.5 font-medium text-slate-600">
               <span>Compartilhadas em uso ({sharedAssets.length})</span>
               <Badge tone="purple">shared</Badge>
               <span className="font-normal text-slate-400">somente leitura</span>
             </summary>
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
-              {sharedAssets.map((asset) => (
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+              {sharedAssets.map((asset, index) => (
                 <AssetCard
                   key={`shared-${asset.id}`}
                   asset={asset}
                   scope={scope}
                   readOnly
+                  onPreview={() => setPreviewIndex(assets.length + index)}
                 />
               ))}
             </div>
           </details>
         )}
       </div>
-    </SectionCard>
+      </SectionCard>
+      <SlideLightboxModal
+        isOpen={previewIndex !== null}
+        slides={previewSlides}
+        initialIndex={previewIndex ?? 0}
+        title={title}
+        onClose={() => setPreviewIndex(null)}
+      />
+    </>
   );
 }

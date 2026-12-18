@@ -37,6 +37,39 @@ function toMinutes(value: string): number | null {
   return Number(hours) * 60 + Number(minutes);
 }
 
+function toTime(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function nextDefaultWindow(windows: PostWindow[]): PostWindow {
+  const busy = windows
+    .map((win) => {
+      const start = toMinutes(win.start);
+      const end = toMinutes(win.end);
+      return start !== null && end !== null ? ([start, end] as const) : null;
+    })
+    .filter((range): range is readonly [number, number] => range !== null);
+
+  for (let start = 6 * 60; start + 120 <= 23 * 60; start += 30) {
+    const end = start + 120;
+    if (busy.every(([busyStart, busyEnd]) => !(start < busyEnd && busyStart < end))) {
+      return {
+        id: `window_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        start: toTime(start),
+        end: toTime(end),
+      };
+    }
+  }
+
+  return {
+    id: `window_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    start: "14:00",
+    end: "16:00",
+  };
+}
+
 export function validateWindows(windows: PostWindow[]): Record<number, string> {
   const errors: Record<number, string> = {};
 
@@ -102,8 +135,8 @@ function sameRoutine(
 
 export function RoutinePage(): React.JSX.Element {
   const [saved, setSaved] = useState<RoutineSettings | null>(null);
-  const [count, setCount] = useState<number>(3);
   const [windows, setWindows] = useState<PostWindow[]>([]);
+  const count = windows.length;
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -117,7 +150,6 @@ export function RoutinePage(): React.JSX.Element {
     try {
       const data = await getRoutineSettings();
       setSaved(data);
-      setCount(data.count_per_day);
       setWindows(data.windows);
     } catch (err) {
       setLoadError(
@@ -146,17 +178,22 @@ export function RoutinePage(): React.JSX.Element {
     );
   };
 
+  const handleSetCount = (nextCount: number) => {
+    setWindows((prev) => {
+      if (nextCount === prev.length) return prev;
+      if (nextCount < prev.length) return prev.slice(0, nextCount);
+      const next = [...prev];
+      while (next.length < nextCount) {
+        next.push(nextDefaultWindow(next));
+      }
+      return next;
+    });
+  };
+
   const handleAddWindow = () => {
     setWindows((prev) => {
       if (prev.length >= MAX_WINDOWS) return prev;
-      return [
-        ...prev,
-        {
-          id: `window_${Date.now().toString(36)}_${prev.length + 1}`,
-          start: "14:00",
-          end: "16:00",
-        },
-      ];
+      return [...prev, nextDefaultWindow(prev)];
     });
   };
 
@@ -168,7 +205,6 @@ export function RoutinePage(): React.JSX.Element {
 
   const handleDiscard = () => {
     if (!saved) return;
-    setCount(saved.count_per_day);
     setWindows(saved.windows);
     setSaveError(null);
   };
@@ -183,7 +219,6 @@ export function RoutinePage(): React.JSX.Element {
         windows,
       });
       setSaved(data);
-      setCount(data.count_per_day);
       setWindows(data.windows);
       showToast("Rotina atualizada", "success");
     } catch (err) {
@@ -269,7 +304,7 @@ export function RoutinePage(): React.JSX.Element {
                 key={option}
                 type="button"
                 aria-pressed={count === option}
-                onClick={() => setCount(option)}
+                onClick={() => handleSetCount(option)}
                 disabled={saving}
                 className={cn(
                   "h-8 rounded-lg border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60",

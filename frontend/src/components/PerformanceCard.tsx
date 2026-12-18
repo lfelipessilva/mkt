@@ -83,7 +83,7 @@ function MetricTile({
       <span className={cn("flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide", tone)}>
         {icon}
       </span>
-      <span className="font-mono text-xs font-bold leading-tight text-slate-800">
+      <span className="font-mono text-[13px] font-bold leading-tight text-slate-800">
         {formatNumber(value)}
       </span>
       <span className="text-[8px] uppercase tracking-wide text-slate-400">
@@ -127,7 +127,7 @@ export function PerformanceCard({
       >
         <div
           className={cn(
-            "group relative h-28 flex-none overflow-hidden bg-slate-100",
+            "group relative h-32 flex-none overflow-hidden bg-slate-100",
             slides.length > 0 ? "cursor-pointer" : "cursor-default"
           )}
           onClick={() => {
@@ -193,10 +193,10 @@ export function PerformanceCard({
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col gap-2 p-2.5">
+        <div className="flex flex-1 flex-col gap-2.5 p-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="truncate text-xs font-semibold text-slate-900" title={title}>
+              <h3 className="truncate text-sm font-semibold text-slate-900" title={title}>
                 {title}
               </h3>
               {item.tema && item.archetype_title && (
@@ -272,7 +272,7 @@ export function PerformanceCard({
             </p>
           )}
 
-          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[10px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[11px]">
             {item.external_post_id && (
               <>
                 <dt className="font-medium text-slate-400">ID Zernio:</dt>

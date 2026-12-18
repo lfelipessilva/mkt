@@ -74,7 +74,7 @@ function parsePathResolution(pathname: string): PathResolution | undefined {
   }
 
   if (normalized === TAB_PATHS.tipos) {
-    return { tab: "tipos", workspaceScope: ACCOUNT_ROLES[0] };
+    return { tab: "compartilhado", workspaceScope: "shared" };
   }
 
   if (normalized === LEGACY_INTEGRACOES_PATH) {
@@ -82,7 +82,7 @@ function parsePathResolution(pathname: string): PathResolution | undefined {
   }
 
   if (normalized === "/conteudo") {
-    return { tab: "tipos", workspaceScope: ACCOUNT_ROLES[0] };
+    return { tab: "compartilhado", workspaceScope: "shared" };
   }
 
   const roleMatch = /^\/tipos\/([^/]+)$/.exec(normalized);
@@ -173,10 +173,12 @@ export function resolveLocation(pathname: string, search: string): ResolvedLocat
     const workspaceScope: ContentScope =
       tab === "compartilhado"
         ? "shared"
-        : candidate && candidate !== "shared"
-          ? candidate
-          : ACCOUNT_ROLES[0];
-    return { tab, workspaceScope, url: workspaceUrl(workspaceScope) };
+        : candidate ?? "shared";
+    return {
+      tab: workspaceScope === "shared" ? "compartilhado" : "tipos",
+      workspaceScope,
+      url: workspaceUrl(workspaceScope),
+    };
   }
 
   const runId = tab === "galeria" ? query.runId : undefined;

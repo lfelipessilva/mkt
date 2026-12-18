@@ -122,9 +122,7 @@ function ShellContent(): React.JSX.Element {
       }
       if (tab === "tipos") {
         if (currentTab === "tipos" || currentTab === "compartilhado") return;
-        navigateToWorkspace(
-          workspaceScope !== "shared" ? workspaceScope : "single_man"
-        );
+        navigateToWorkspace("shared");
         return;
       }
 
@@ -180,7 +178,7 @@ function ShellContent(): React.JSX.Element {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-11 min-h-11 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4">
+        <header className="flex h-12 min-h-12 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3.5 shadow-sm sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -190,7 +188,7 @@ function ShellContent(): React.JSX.Element {
             >
               <Menu className="h-3.5 w-3.5" />
             </button>
-            <h1 className="truncate text-sm font-semibold tracking-tight text-slate-900">
+            <h1 className="truncate text-base font-semibold tracking-tight text-slate-900">
               {TAB_TITLES[currentTab]}
             </h1>
           </div>
@@ -198,7 +196,7 @@ function ShellContent(): React.JSX.Element {
           <div className="flex flex-none items-center">
             <span
               className={cn(
-                "inline-flex max-w-[52vw] items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-medium sm:max-w-none",
+                "inline-flex max-w-[52vw] items-center gap-1.5 truncate rounded-full border px-2.5 py-1 text-xs font-medium sm:max-w-none",
                 isPinned
                   ? "border-blue-200 bg-blue-50 font-semibold text-blue-700"
                   : "border-slate-200 bg-slate-100 text-slate-600"

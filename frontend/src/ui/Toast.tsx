@@ -31,13 +31,13 @@ export function Toast({ toast, onClose }: ToastProps): React.JSX.Element | null 
 
   return (
     <div
-      className="pointer-events-none fixed right-3 top-3 z-[9999] w-full max-w-xs"
+      className="pointer-events-none fixed right-4 top-4 z-[9999] w-full max-w-sm"
       role="status"
       aria-live="polite"
     >
       <div
         className={cn(
-          "pointer-events-auto flex items-start gap-2 rounded-lg border px-3 py-2 shadow-lg",
+          "pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 shadow-lg",
           TONES[toast.type]
         )}
       >

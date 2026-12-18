@@ -2,7 +2,7 @@ import React from "react";
 import { cn } from "./cn";
 
 const CONTROL_CLASS =
-  "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm transition-colors placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 shadow-sm transition-colors placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
 
 export interface FieldProps {
   label: React.ReactNode;
@@ -27,7 +27,7 @@ export function Field({
     <div className={cn("flex flex-col gap-1", className)}>
       <label
         htmlFor={htmlFor}
-        className="text-[11px] font-medium text-slate-700"
+        className="text-xs font-medium text-slate-700"
       >
         {label}
         {required && <span className="ml-0.5 text-red-500">*</span>}
@@ -36,7 +36,7 @@ export function Field({
       {error ? (
         <span className="text-xs font-medium text-red-600">{error}</span>
       ) : (
-        hint && <span className="text-[10px] text-slate-500">{hint}</span>
+        hint && <span className="text-[11px] text-slate-500">{hint}</span>
       )}
     </div>
   );
@@ -73,7 +73,7 @@ export const Textarea = React.forwardRef<
   return (
     <textarea
       ref={ref}
-      className={cn(CONTROL_CLASS, "min-h-[72px] resize-y", className)}
+      className={cn(CONTROL_CLASS, "min-h-[80px] resize-y", className)}
       {...props}
     />
   );
@@ -94,20 +94,20 @@ export function CheckboxField({
   return (
     <label
       className={cn(
-        "flex cursor-pointer items-start gap-2 text-xs text-slate-700",
+        "flex cursor-pointer items-start gap-2.5 text-[13px] text-slate-700",
         props.disabled && "cursor-not-allowed opacity-60",
         className
       )}
     >
       <input
         type="checkbox"
-        className="mt-0.5 h-3.5 w-3.5 flex-none rounded border-slate-300 text-blue-600 accent-blue-600 focus:ring-blue-500"
+        className="mt-0.5 h-4 w-4 flex-none rounded border-slate-300 text-blue-600 accent-blue-600 focus:ring-blue-500"
         {...props}
       />
       <span className="min-w-0">
         <span className="block font-medium text-slate-700">{label}</span>
         {description && (
-          <span className="mt-0.5 block text-[10px] text-slate-500">
+          <span className="mt-0.5 block text-xs text-slate-500">
             {description}
           </span>
         )}

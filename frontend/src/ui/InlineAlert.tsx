@@ -42,7 +42,7 @@ export function InlineAlert({
     <div
       role={role ?? (tone === "error" ? "alert" : "status")}
       className={cn(
-        "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium",
+        "flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-[13px] font-medium",
         TONES[tone].wrapper,
         className
       )}

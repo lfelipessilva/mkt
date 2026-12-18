@@ -38,10 +38,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-7 gap-1 rounded-lg px-2.5 text-[11px]",
-  md: "h-8 gap-1.5 rounded-lg px-3 text-xs",
+  sm: "h-8 gap-1.5 rounded-lg px-2.5 text-xs",
+  md: "h-9 gap-1.5 rounded-lg px-3.5 text-sm",
   icon: "h-8 w-8 rounded-lg",
-  "icon-sm": "h-6 w-6 rounded-md",
+  "icon-sm": "h-7 w-7 rounded-md",
 };
 
 export function Button({

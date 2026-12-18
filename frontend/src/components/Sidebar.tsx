@@ -72,13 +72,11 @@ export function Sidebar({
     return currentTab === item.id;
   };
 
+  const onContentPage =
+    currentTab === "tipos" || currentTab === "compartilhado";
   const itemHref = (item: NavItem): string =>
     item.id === "tipos"
-      ? workspaceUrl(
-          workspaceScope && workspaceScope !== "shared"
-            ? workspaceScope
-            : "single_man"
-        )
+      ? workspaceUrl(onContentPage ? workspaceScope ?? "shared" : "shared")
       : TAB_PATHS[item.id];
 
   const handleSelect = (item: NavItem) => {
@@ -87,13 +85,13 @@ export function Sidebar({
   };
 
   return (
-    <aside className="flex h-full w-[228px] flex-col border-r border-slate-200 bg-white">
-      <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2.5">
-        <div className="flex h-7 w-7 flex-none items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-indigo-500 text-white shadow-sm shadow-blue-600/20">
+    <aside className="flex h-full w-[244px] flex-col border-r border-slate-200 bg-white">
+      <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-3">
+        <div className="flex h-8 w-8 flex-none items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-indigo-500 text-white shadow-sm shadow-blue-600/20">
           <Layers className="h-3.5 w-3.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xs font-semibold tracking-tight text-slate-900">
+          <h1 className="truncate text-sm font-semibold tracking-tight text-slate-900">
             Listo Ops Studio
           </h1>
           <p className="truncate text-[9px] font-medium uppercase tracking-wider text-slate-400">
@@ -112,7 +110,7 @@ export function Sidebar({
         )}
       </div>
 
-      <div className="border-b border-slate-200 bg-slate-50/70 px-3 py-2.5">
+      <div className="border-b border-slate-200 bg-slate-50/70 px-3 py-3">
         <div className="mb-1 flex items-center gap-1">
           <Layers className="h-3 w-3 text-slate-400" />
           <label
@@ -124,7 +122,7 @@ export function Sidebar({
         </div>
         <select
           id="account-context-select"
-          className="w-full cursor-pointer appearance-auto rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
+          className="w-full cursor-pointer appearance-auto rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
           value={selectedAccountId}
           onChange={(e) => setSelectedAccountId(e.target.value)}
           disabled={loading && accounts.length === 0}
@@ -145,7 +143,7 @@ export function Sidebar({
         )}
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-2.5">
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-3">
         {NAV_GROUPS.map((group) => (
           <div key={group.title}>
             <h3 className="mb-1 px-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
@@ -161,7 +159,7 @@ export function Sidebar({
                     <a
                       href={itemHref(item)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                        "flex w-full items-center justify-between gap-1.5 rounded-md px-2.5 py-2 text-left text-xs transition-colors",
                         isActive
                           ? "bg-blue-50 font-semibold text-blue-700 ring-1 ring-inset ring-blue-100"
                           : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -208,10 +206,10 @@ export function Sidebar({
         ))}
       </nav>
 
-      <div className="border-t border-slate-200 p-2.5">
+      <div className="border-t border-slate-200 p-3">
         <button
           type="button"
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900"
           onClick={logout}
         >
           <LogOut className="h-3 w-3" />
