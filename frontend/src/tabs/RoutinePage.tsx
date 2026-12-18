@@ -197,13 +197,13 @@ export function RoutinePage(): React.JSX.Element {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-5" data-testid="routine-page">
+      <div className="flex flex-col gap-2" data-testid="routine-page">
         <PageHeader
           icon={<CalendarClock className="h-5 w-5" />}
           title="Rotina de Postagem"
           description="Defina a quantidade diária de carrosséis e as janelas de horário usadas no despacho automático."
         />
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div className="h-40 animate-pulse rounded-lg bg-slate-200/70" />
           <div className="h-72 animate-pulse rounded-lg bg-slate-200/70" />
         </div>
@@ -213,14 +213,14 @@ export function RoutinePage(): React.JSX.Element {
 
   if (loadError || !saved) {
     return (
-      <div className="flex flex-col gap-5" data-testid="routine-page">
+      <div className="flex flex-col gap-2" data-testid="routine-page">
         <PageHeader
           icon={<CalendarClock className="h-5 w-5" />}
           title="Rotina de Postagem"
           description="Defina a quantidade diária de carrosséis e as janelas de horário usadas no despacho automático."
         />
         <InlineAlert tone="error">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{loadError ?? "Erro ao carregar a rotina."}</span>
             <Button
               variant="outline"
@@ -237,7 +237,7 @@ export function RoutinePage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-5" data-testid="routine-page">
+    <div className="flex flex-col gap-2" data-testid="routine-page">
       <PageHeader
         icon={<CalendarClock className="h-5 w-5" />}
         title="Rotina de Postagem"
@@ -258,7 +258,7 @@ export function RoutinePage(): React.JSX.Element {
         icon={<Layers className="h-4 w-4" />}
         data-testid="card-count"
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           <div
             className="grid grid-cols-3 gap-2 sm:grid-cols-6"
             role="group"
@@ -272,7 +272,7 @@ export function RoutinePage(): React.JSX.Element {
                 onClick={() => setCount(option)}
                 disabled={saving}
                 className={cn(
-                  "h-11 rounded-lg border text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60",
+                  "h-8 rounded-lg border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60",
                   count === option
                     ? "border-blue-600 bg-blue-600 text-white shadow-sm"
                     : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50"
@@ -284,7 +284,7 @@ export function RoutinePage(): React.JSX.Element {
             ))}
           </div>
           <p
-            className="text-sm text-slate-600"
+            className="text-xs text-slate-600"
             data-testid="routine-count-summary"
           >
             {count} {count === 1 ? "carrossel" : "carrosséis"} por dia para cada
@@ -311,21 +311,21 @@ export function RoutinePage(): React.JSX.Element {
         }
         data-testid="card-windows"
       >
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2">
             {windows.map((win, index) => {
               const error = errors[index];
               return (
                 <div
                   key={win.id}
-                  className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                  className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2"
                   data-testid={`window-row-${index}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-sm font-semibold text-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
                       Janela {index + 1}
                     </span>
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       <label className="flex items-center gap-2 text-xs font-medium text-slate-500">
                         Início
                         <span className="w-32">
@@ -389,7 +389,7 @@ export function RoutinePage(): React.JSX.Element {
           </div>
 
           <div className="flex flex-col gap-1.5" data-testid="windows-timeline">
-            <div className="relative h-8 overflow-hidden rounded-full bg-slate-100">
+            <div className="relative h-6 overflow-hidden rounded-full bg-slate-100">
               {windows.map((win, index) => {
                 const start = toMinutes(win.start);
                 const end = toMinutes(win.end);
@@ -418,8 +418,8 @@ export function RoutinePage(): React.JSX.Element {
         </div>
       </SectionCard>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
           {dirty && (
             <Badge tone="amber" data-testid="dirty-badge">
               Alterações não salvas

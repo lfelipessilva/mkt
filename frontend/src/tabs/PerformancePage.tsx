@@ -249,7 +249,7 @@ export function PerformancePage(): React.JSX.Element {
     ) : null;
 
   return (
-    <div className="flex flex-col gap-5" data-testid="performance-page">
+    <div className="flex flex-col gap-3" data-testid="performance-page">
       <Toast toast={toast} onClose={dismissToast} />
 
       <PageHeader
@@ -292,7 +292,7 @@ export function PerformancePage(): React.JSX.Element {
         </InlineAlert>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <StatCard
           label="Publicações"
           value={stats.totalPosts}
@@ -337,7 +337,7 @@ export function PerformancePage(): React.JSX.Element {
       {filteredItems.length > 0 && <PerformanceChart items={filteredItems} />}
 
       {filteredItems.length > 0 && (
-        <Card className="flex flex-col justify-between gap-3 p-3 sm:flex-row sm:items-center">
+        <Card className="flex flex-col justify-between gap-2 p-2 sm:flex-row sm:items-center">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-slate-500">Ordenar por:</span>
             <Select
@@ -425,7 +425,7 @@ export function PerformancePage(): React.JSX.Element {
       )}
 
       {filteredItems.length > 0 && viewMode === "cards" && (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filteredItems.map((item) => (
             <PerformanceCard
               key={item.id || item.tiktok_post_id}

@@ -36,8 +36,8 @@ export function CombinationPreview({
     <SectionCard
       padding="sm"
       title={
-        <span className="inline-flex items-center gap-1.5 text-sm">
-          <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+        <span className="inline-flex items-center gap-1 text-xs">
+          <Sparkles className="h-3 w-3 text-blue-600" />
           Prévia da combinação
         </span>
       }

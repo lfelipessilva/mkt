@@ -519,7 +519,7 @@ export function AccountsPage(): React.JSX.Element {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <PageHeader
         icon={<Users className="h-5 w-5" />}
         title="Contas de Personas"
