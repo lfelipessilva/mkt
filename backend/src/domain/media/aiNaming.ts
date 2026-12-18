@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { Pool } from "pg";
+import { resolveProviderOrder } from "../../ai/order.js";
 import { getPool } from "../../shared/db/client.js";
 import {
   deleteMediaFromSilo,
@@ -240,16 +241,53 @@ export async function nameMediaAsset(
   }
 }
 
+function missingVisionConfig(
+  geminiApiKey: string,
+  env: Record<string, string | undefined>
+): string[] {
+  const missing: string[] = [];
+  const pushMissing = (name: string) => {
+    if (!missing.includes(name)) missing.push(name);
+  };
+
+  for (const provider of resolveProviderOrder(env)) {
+    if (provider === "deepseek") {
+      if (!(env.DEEPSEEK_API_KEY ?? "").trim()) {
+        pushMissing("DEEPSEEK_API_KEY");
+      }
+      if (!(env.DEEPSEEK_VISION_MODEL ?? "").trim()) {
+        pushMissing("DEEPSEEK_VISION_MODEL");
+      }
+      continue;
+    }
+
+    if (!geminiApiKey.trim()) {
+      pushMissing("GEMINI_API_KEY");
+    }
+  }
+
+  return missing;
+}
+
 export function hasConfiguredVisionProvider(
   geminiApiKey: string,
   hasModelClient: boolean,
   env: Record<string, string | undefined> = process.env
 ): boolean {
   if (hasModelClient) return true;
-  if (geminiApiKey.trim()) return true;
-  const deepseekApiKey = (env.DEEPSEEK_API_KEY ?? "").trim();
-  const deepseekVisionModel = (env.DEEPSEEK_VISION_MODEL ?? "").trim();
-  return Boolean(deepseekApiKey && deepseekVisionModel);
+
+  for (const provider of resolveProviderOrder(env)) {
+    if (provider === "deepseek") {
+      const deepseekApiKey = (env.DEEPSEEK_API_KEY ?? "").trim();
+      const deepseekVisionModel = (env.DEEPSEEK_VISION_MODEL ?? "").trim();
+      if (deepseekApiKey && deepseekVisionModel) return true;
+      continue;
+    }
+
+    if (geminiApiKey.trim()) return true;
+  }
+
+  return false;
 }
 
 let namingInFlight = false;
@@ -271,14 +309,7 @@ export async function namePendingMediaJob(
 
   const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
   if (!hasConfiguredVisionProvider(apiKey, Boolean(options.modelClient))) {
-    const missing: string[] = [];
-    if (!apiKey) missing.push("GEMINI_API_KEY");
-    if (!(process.env.DEEPSEEK_API_KEY ?? "").trim()) {
-      missing.push("DEEPSEEK_API_KEY");
-    }
-    if (!(process.env.DEEPSEEK_VISION_MODEL ?? "").trim()) {
-      missing.push("DEEPSEEK_VISION_MODEL");
-    }
+    const missing = missingVisionConfig(apiKey, process.env);
     return {
       ...empty,
       skippedReason: `Nenhum provedor de visão configurado; variáveis ausentes: ${missing.join(", ")}`,

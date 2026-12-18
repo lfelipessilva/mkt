@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createDeepSeekAdapter } from "../../src/ai/providers/deepseek.js";
 import { createGeminiAdapter } from "../../src/ai/providers/gemini.js";
+import { hasConfiguredVisionProvider } from "../../src/domain/media/aiNaming.js";
 import {
   generateImageName,
   type ImageNameModel,
@@ -306,5 +307,36 @@ describe("ai: nomeação de imagens com fallback", () => {
     assert.equal(result.usedAI, false);
     assert.match(result.error ?? "", /DEEPSEEK_VISION_MODEL/);
     assert.doesNotMatch(result.error ?? "", /Nenhum provedor de IA/);
+  });
+
+  it("pré-check ignora DeepSeek quando AI_PROVIDER_ORDER é somente Gemini", () => {
+    const env = {
+      AI_PROVIDER_ORDER: "gemini",
+      GEMINI_API_KEY: undefined,
+      DEEPSEEK_API_KEY: "env-ds",
+      DEEPSEEK_VISION_MODEL: "deepseek-vl",
+    };
+    assert.equal(hasConfiguredVisionProvider("", false, env), false);
+    assert.equal(
+      hasConfiguredVisionProvider("gemini-key", false, env),
+      true
+    );
+  });
+
+  it("pré-check ignora Gemini quando AI_PROVIDER_ORDER é somente DeepSeek sem visão", () => {
+    const env = {
+      AI_PROVIDER_ORDER: "deepseek",
+      GEMINI_API_KEY: "gemini-key",
+      DEEPSEEK_API_KEY: "env-ds",
+      DEEPSEEK_VISION_MODEL: undefined,
+    };
+    assert.equal(hasConfiguredVisionProvider("gemini-key", false, env), false);
+    assert.equal(
+      hasConfiguredVisionProvider("gemini-key", false, {
+        ...env,
+        DEEPSEEK_VISION_MODEL: "deepseek-vl",
+      }),
+      true
+    );
   });
 });
