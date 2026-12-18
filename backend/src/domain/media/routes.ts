@@ -26,7 +26,7 @@ import {
 } from "./store.js";
 import { minifyImageForUpload } from "./process.js";
 import { namePendingMediaJob } from "./aiNaming.js";
-import { fallbackImageSlug } from "../../pipeline/imageNaming.js";
+import { ai } from "../../ai/index.js";
 import {
   GetMediaQuerySchema,
   DeleteMediaSchema,
@@ -234,7 +234,7 @@ export const mediaRoutes: FastifyPluginAsync = async (app) => {
 
     // Ingest is deliberately fast: the image is stored with a safe fallback
     // name and queued for the background Gemini naming worker.
-    const fallbackBase = fallbackImageSlug(sanitizedFilename);
+    const fallbackBase = ai.fallbackImageSlug(sanitizedFilename);
     const filename = await uniqueMediaFilename(
       scope,
       category,

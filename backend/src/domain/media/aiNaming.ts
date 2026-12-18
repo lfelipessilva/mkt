@@ -1,5 +1,10 @@
 import path from "node:path";
 import type { Pool } from "pg";
+import {
+  ai,
+  hasConfiguredVisionProvider,
+  type ImageNameModel,
+} from "../../ai/index.js";
 import { getPool } from "../../shared/db/client.js";
 import {
   deleteMediaFromSilo,
@@ -7,11 +12,6 @@ import {
   isSiloEnabled,
   uploadMediaToSilo,
 } from "../../shared/storage/silo.js";
-import type { ImageNameModel } from "../../pipeline/imageNaming.js";
-import {
-  generateImageName,
-  toImageSlug,
-} from "../../pipeline/imageNaming.js";
 import { contentTypeForPath, mediaStoragePath } from "./paths.js";
 import { prepareImageForNaming } from "./process.js";
 import {
@@ -25,6 +25,8 @@ import {
 export const DEFAULT_NAMING_LIMIT = 100;
 export const DEFAULT_NAMING_MAX_ATTEMPTS = 3;
 export const DEFAULT_NAMING_PAUSE_MS = 1500;
+
+export { hasConfiguredVisionProvider };
 
 export interface NameMediaAssetOptions {
   pool?: Pool;
@@ -80,8 +82,8 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * Downloads an asset from Silo, asks Gemini Vision for a descriptive slug and
- * renames the object, updating the DB row in place. Never renames when Gemini
+ * Downloads an asset from Silo, asks the AI layer for a descriptive slug and
+ * renames the object, updating the DB row in place. Never renames when the AI
  * falls back, so the original upload stays usable.
  */
 export async function nameMediaAsset(
@@ -94,7 +96,7 @@ export async function nameMediaAsset(
   try {
     const original = await downloadMediaFromSilo(asset.storage_path);
     const namingInput = await prepareImageForNaming(original);
-    const generated = await generateImageName({
+    const generated = await ai.generateImageName({
       buffer: namingInput.buffer,
       mimeType: namingInput.contentType,
       scope: asset.scope,
@@ -121,7 +123,7 @@ export async function nameMediaAsset(
       };
     }
 
-    const slug = toImageSlug(generated.slug);
+    const slug = ai.toImageSlug(generated.slug);
     if (!slug) {
       const message = "IA retornou um nome vazio";
       await markMediaAssetAiNameFailure(
@@ -138,9 +140,9 @@ export async function nameMediaAsset(
       };
     }
 
-    // Gemini may describe the image with the same name it already has. Mark it
-    // as named without touching Silo to avoid needless copies.
-    if (slug === toImageSlug(fileStem(asset.filename))) {
+    // The model may describe the image with the same name it already has. Mark
+    // it as named without touching Silo to avoid needless copies.
+    if (slug === ai.toImageSlug(fileStem(asset.filename))) {
       const updated = await markMediaAssetAiNamed(
         asset.id,
         {
@@ -257,9 +259,18 @@ export async function namePendingMediaJob(
     failed: 0,
   };
 
-  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
-  if (!apiKey && !options.modelClient) {
-    return { ...empty, skippedReason: "GEMINI_API_KEY ausente" };
+  const vision = ai.getVisionConfiguration({
+    apiKey: options.apiKey,
+    hasModelClient: Boolean(options.modelClient),
+  });
+  if (!vision.available) {
+    const missing = vision.missing.length
+      ? `; variáveis ausentes: ${vision.missing.join(", ")}`
+      : "";
+    return {
+      ...empty,
+      skippedReason: `Nenhum provedor de visão configurado${missing}`,
+    };
   }
 
   if (!isSiloEnabled()) {
@@ -299,7 +310,6 @@ export async function namePendingMediaJob(
       const result = await nameMediaAsset(assets[i], {
         ...options,
         pool,
-        apiKey,
         maxAttempts,
       });
 

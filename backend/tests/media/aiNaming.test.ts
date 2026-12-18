@@ -40,6 +40,34 @@ function failingModel(message = "gemini offline"): ImageNameModel {
   };
 }
 
+async function withEnv<T>(
+  patch: Record<string, string | undefined>,
+  fn: () => Promise<T> | T
+): Promise<T> {
+  const previous = new Map<string, string | undefined>();
+  for (const key of Object.keys(patch)) {
+    previous.set(key, process.env[key]);
+    const value = patch[key];
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+
+  try {
+    return await fn();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
+}
+
 describe("media AI naming queue", { timeout: 60000 }, () => {
   let container: StartedPostgreSqlContainer | null = null;
   let pool: pg.Pool;
@@ -245,14 +273,118 @@ describe("media AI naming queue", { timeout: 60000 }, () => {
     assert.equal(result.processed, 0);
   });
 
-  it("skips the whole job when Gemini is not configured", async () => {
-    const result = await namePendingMediaJob({
-      pool,
-      apiKey: "",
-      pauseMs: 0,
-    });
+  it("skips the whole job when no vision provider is configured", async () => {
+    const result = await withEnv(
+      {
+        GEMINI_API_KEY: undefined,
+        DEEPSEEK_API_KEY: undefined,
+        DEEPSEEK_VISION_MODEL: undefined,
+      },
+      () =>
+        namePendingMediaJob({
+          pool,
+          apiKey: "",
+          pauseMs: 0,
+        })
+    );
 
     assert.match(result.skippedReason ?? "", /GEMINI_API_KEY/);
+    assert.equal(result.processed, 0);
+  });
+
+  it("runs the job when only DeepSeek vision is configured via env", async () => {
+    const result = await withEnv(
+      {
+        GEMINI_API_KEY: undefined,
+        DEEPSEEK_API_KEY: "env-ds",
+        DEEPSEEK_VISION_MODEL: "deepseek-vl",
+      },
+      () =>
+        namePendingMediaJob({
+          pool,
+          apiKey: "",
+          pauseMs: 0,
+        })
+    );
+
+    assert.equal(result.skippedReason, undefined);
+    assert.equal(result.processed, 0);
+  });
+
+  it("names the missing DEEPSEEK_VISION_MODEL when only DeepSeek text is configured", async () => {
+    const result = await withEnv(
+      {
+        GEMINI_API_KEY: undefined,
+        DEEPSEEK_API_KEY: "env-ds",
+        DEEPSEEK_VISION_MODEL: undefined,
+      },
+      () =>
+        namePendingMediaJob({
+          pool,
+          apiKey: "",
+          pauseMs: 0,
+        })
+    );
+
+    assert.match(result.skippedReason ?? "", /DEEPSEEK_VISION_MODEL/);
+    assert.equal(result.processed, 0);
+  });
+
+  it("skips with AI_PROVIDER_ORDER=gemini when only DeepSeek vision env is configured", async () => {
+    const path = "media/single_man/cover/gemini_order_only.jpg";
+    await uploadMediaToSilo(path, Buffer.from("fake"), "image/jpeg");
+    await upsertMediaAsset(
+      {
+        scope: "single_man",
+        category: "cover",
+        storage_path: path,
+        filename: "gemini_order_only.jpg",
+        ai_name_status: "pending",
+      },
+      pool
+    );
+
+    const result = await withEnv(
+      {
+        AI_PROVIDER_ORDER: "gemini",
+        AI_PROVIDER: undefined,
+        GEMINI_API_KEY: undefined,
+        DEEPSEEK_API_KEY: "env-ds",
+        DEEPSEEK_VISION_MODEL: "deepseek-vl",
+      },
+      () =>
+        namePendingMediaJob({
+          pool,
+          apiKey: "",
+          pauseMs: 0,
+        })
+    );
+
+    assert.match(result.skippedReason ?? "", /GEMINI_API_KEY/);
+    assert.equal(result.processed, 0);
+
+    const asset = await getMediaAssetByStoragePath(path, pool);
+    assert.equal(asset?.ai_name_status, "pending");
+    assert.equal(asset?.ai_name_attempts, 0);
+  });
+
+  it("skips with AI_PROVIDER_ORDER=deepseek when GEMINI_API_KEY is set but DEEPSEEK_VISION_MODEL is missing", async () => {
+    const result = await withEnv(
+      {
+        AI_PROVIDER_ORDER: "deepseek",
+        AI_PROVIDER: undefined,
+        GEMINI_API_KEY: "gemini-env-key",
+        DEEPSEEK_API_KEY: "env-ds",
+        DEEPSEEK_VISION_MODEL: undefined,
+      },
+      () =>
+        namePendingMediaJob({
+          pool,
+          pauseMs: 0,
+        })
+    );
+
+    assert.match(result.skippedReason ?? "", /DEEPSEEK_VISION_MODEL/);
     assert.equal(result.processed, 0);
   });
 });
