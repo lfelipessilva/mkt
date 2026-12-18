@@ -1,13 +1,85 @@
 import type { FastifyPluginAsync } from "fastify";
 import { AppError } from "../../shared/errors.js";
-import { getAllSettings, getSetting, setSetting } from "./store.js";
-import { validatePostWindows } from "../automation/windows.js";
+import { getPool } from "../../shared/db/client.js";
+import {
+  getAllSettings,
+  getSetting,
+  saveRoutineSettings,
+  setSetting,
+} from "./store.js";
+import {
+  resolveAutomationTimezone,
+  resolvePostCountPerDay,
+  resolvePostWindows,
+  validatePostWindows,
+  type PostWindow,
+} from "../automation/windows.js";
 
 export const settingsRoutes: FastifyPluginAsync = async (app) => {
   // GET /api/v1/settings
   app.get("/", async (_request, reply) => {
     const settings = await getAllSettings();
     return reply.send(settings);
+  });
+
+  // GET /api/v1/settings/routine
+  app.get("/routine", async (_request, reply) => {
+    const settings = await getAllSettings();
+    return reply.send({
+      count_per_day: resolvePostCountPerDay(settings),
+      windows: resolvePostWindows(settings),
+      timezone: resolveAutomationTimezone(settings),
+    });
+  });
+
+  // PUT /api/v1/settings/routine
+  app.put("/routine", async (request, reply) => {
+    const body = (request.body || {}) as {
+      count_per_day?: unknown;
+      windows?: unknown;
+    };
+
+    const count = body.count_per_day;
+    if (
+      typeof count !== "number" ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 6
+    ) {
+      throw new AppError(
+        "count_per_day must be an integer between 1 and 6",
+        400,
+        "validation_error"
+      );
+    }
+
+    let windows: PostWindow[];
+    try {
+      validatePostWindows(body.windows);
+      const candidate = body.windows as PostWindow[];
+      if (candidate.length > 6) {
+        throw new Error("windows must contain at most 6 items");
+      }
+      windows = candidate;
+    } catch (err: any) {
+      throw new AppError(
+        err?.message || "invalid post windows",
+        400,
+        "validation_error"
+      );
+    }
+
+    await saveRoutineSettings(
+      { count_per_day: count, windows },
+      getPool()
+    );
+
+    const settings = await getAllSettings();
+    return reply.send({
+      count_per_day: count,
+      windows,
+      timezone: resolveAutomationTimezone(settings),
+    });
   });
 
   // GET /api/v1/settings/:key
