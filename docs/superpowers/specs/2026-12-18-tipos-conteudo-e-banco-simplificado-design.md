@@ -25,7 +25,7 @@ O operador pensa por **tipo** (`single_man`, `single_woman`, `couple_men`, `coup
 
 - Não mudar seleção de imagens/arquétipos, render, dispatch, Zernio ou rotina de publicação, exceto pelas consultas/tabelas renomeadas.
 - Não importar/capturar posts virais nem gerar arquétipos/baits por IA.
-- Não manter classificação de baits por família de intriga (removida de propósito; ver §6).
+- Não manter o fluxo de intriga/sementes: o bait volta a ser o gatilho simples de antes (ver §6).
 - Não criar kits por conta, novos tipos/roles nem mudar o modelo de `persona`.
 - Não adicionar histórico de métricas por post (o `tiktok_metrics` atual não é lido; sai).
 - Não redesenhar Galeria, Desempenho ou Rotina além do necessário para os novos nomes de campos/tabelas.
@@ -143,7 +143,7 @@ Regras de montagem:
 Base de runs de um tipo: `carousel_runs.account_role = :scope AND status <> 'failed'`, data do uso = `COALESCE(generated_at, created_at)`. No workspace `shared`, a base são todos os runs não falhos (todas as roles). **Todo item exibido no workspace de um tipo usa a base daquele tipo — inclusive itens `shared` e imagens `listo` mostrados ali (somente leitura).** No workspace `shared`, os contadores são globais (todas as roles).
 
 - **Arquétipo:** agrupa por `archetype_title = text`; `uses`, `last_used_at`, `published_count`, `avg_views`.
-- **Bait:** agrupa por `bait_text = text`; mesmos campos do arquétipo.
+- **Bait:** agrupa por `bait_body = text`; mesmos campos do arquétipo.
 - **Imagem:** derivado de `carousel_slides` (`media_id`) + `carousel_runs`, filtrado pela base do escopo: `uses = COUNT(DISTINCT cs.run_id)`, `last_used_at = MAX(COALESCE(cr.generated_at, cr.created_at))`.
 - **Publicados:** somente `tiktok_posts.publish_status = 'published'`. `published_count` conta todos; `avg_views` é `AVG(views)` apenas sobre publicados com alguma métrica (`views > 0 OR likes > 0 OR comments > 0 OR shares > 0 OR saves > 0`), senão `null`.
 - **Imagens não têm** `published_count`/`avg_views`.
@@ -165,31 +165,28 @@ Mudanças:
 
 Nenhuma query lê a tabela; `tiktok_posts` já guarda a métrica atual. Migração `014_drop_tiktok_metrics.sql` remove a tabela e o `INSERT` em `metricsSync` sai. Testes que verificavam o snapshot passam a verificar só a atualização de `tiktok_posts`.
 
-### 6. Banco e geração: um único bait, sem famílias
+### 6. Banco e geração: bait simples, como antes da intriga
 
-**Sem `family` e sem `theme` em lugar nenhum.** Os baits deixam de ser divididos entre gatilhos de mistério e sementes de intriga: viram uma lista plana de frases (`content_items.kind='bait'`).
+**Sem `family` e sem `theme` em lugar nenhum, e sem `bait_seed`/`bait_family` no run.** O bait volta a ser o gatilho simples de antes: uma lista plana de frases (`content_items.kind='bait'`), vinda apenas de `config/baits.json`. O fluxo de intriga (sementes, famílias e geração automática de frase) é aposentado.
 
-Migração `015_run_bait_text.sql`:
+Migração `015_restore_simple_bait.sql`:
 
 ```sql
-ALTER TABLE carousel_runs ADD COLUMN bait_text TEXT;
-UPDATE carousel_runs SET bait_text = COALESCE(bait_seed, bait_body);
-ALTER TABLE carousel_runs
-  DROP COLUMN bait_body,
-  DROP COLUMN bait_seed,
-  DROP COLUMN bait_family;
+-- Preserva o texto de runs antigos de intriga que só tinham semente.
+UPDATE carousel_runs SET bait_body = bait_seed WHERE bait_body IS NULL AND bait_seed IS NOT NULL;
+ALTER TABLE carousel_runs DROP COLUMN bait_seed, DROP COLUMN bait_family;
 ```
 
-`bait_text` guarda a frase de referência usada (o antigo `bait_body` ou `bait_seed`). Runs antigos de intriga sem semente ficam com `bait_text = NULL`; aceito.
+`carousel_runs.bait_body` continua sendo o único campo de bait do run (não cria `bait_text`). Runs antigos sem `bait_body` nem `bait_seed` ficam sem bait; aceito.
 
 Mudanças na seleção e no prompt:
 
-- `selectCarousel`/`CarouselSelection`: campos de bait viram só `baitText: string | null`. Remove o sorteio 50/50 mistério/intriga, `baitFamily`, `baitSeed`, `lastBaitFamily`, `pickIntrigaFamily`, `pickIntrigaSeed`, `intrigaSeedKey`, `intrigaUsageEntry` e as constantes de famílias (`domain/baits/families.ts` sai).
-- Se houver baits ativos no pool efetivo, todo post escolhe um bait aleatório evitando repetir os usados recentemente da conta (`carousel_runs.bait_text` dos últimos `USAGE_DAYS`). Sem baits ativos, o post segue sem bait.
-- `generateOneCarousel` grava `bait_text = selection.baitText`; `buildCopyRequest`/adapters recebem só `baitText`.
-- Prompt (`pipeline/prompts.ts`): remove o bloco “FAMÍLIAS DE INTRIGA” e as regras separadas de mistério/intriga/semente. Fica uma regra única de **BAIT DE REFERÊNCIA** (~o mesmo texto de referência): o modelo escolhe um slide aleatório (não a capa) que mais combina, encaixa/adapta a referência ao `tema_visual` da foto sem copiar palavra por palavra se não couber, mantém o bait como único assunto do slide e não mistura com finanças/compras. Sem bait → `SEM BAIT NESTE POST` (não inventa).
-- `carousel_runs` (schemas/store/API/frontend: Galeria, RunCard, Performance, PerformanceCard) e `tiktok`/`social` passam a usar só `bait_text`. O histórico de baits lê `bait_text` e compara por texto.
-- `scripts/seed-from-legacy.ts` achata `config/baits.json` e todos os arrays de `config/intriga.json` numa única lista de baits `shared`, deduplicando por texto normalizado; as chaves de família do JSON são ignoradas. Os arquivos de config continuam como fonte do texto.
+- `selectCarousel`/`CarouselSelection`: volta a ter só `baitTrigger: string | null` (como antes da intriga). Remove `baitFamily`, `baitSeed`, `lastBaitFamily`, `pickIntrigaFamily`, `pickIntrigaSeed`, `intrigaSeedKey`, `intrigaUsageEntry`, `recentlyUsedIntrigaSeeds`, `lastIntrigaBaitFamily`, `INTRIGA_FAMILIES`/`PRIMARY_INTRIGA_FAMILIES` e `domain/baits/families.ts`.
+- Comportamento restaurado: se houver baits ativos no pool efetivo, com probabilidade de 50% o post escolhe um bait aleatório evitando repetir os usados recentemente da conta (`carousel_runs.bait_body` dos últimos `USAGE_DAYS`); nos outros 50% (ou sem baits ativos) segue sem bait. Sem pool de intriga, não há geração automática de bait.
+- `generateOneCarousel` grava `bait_body = selection.baitTrigger`; `buildCopyRequest`/adapters recebem só `baitTrigger`.
+- Prompt (`pipeline/prompts.ts`): remove o bloco “FAMÍLIAS DE INTRIGA” e todas as regras de intriga/semente. Volta a regra simples de antes: **BAIT DE COMENTÁRIO (1 SLIDE ALEATÓRIO)** — se vier `TEMA DO BAIT`, escolhe o slide aleatório que fizer mais sentido, encaixa de forma natural e misteriosa sem explicar, bait é o único assunto do slide e não mistura com finanças/compras; se não vier, não inventa. `buildUserPrompt` volta a receber só `baitTrigger` e usa `BAIT PARA INSERIR EM UM DOS SLIDES ALEATÓRIOS (encaixe apenas onde fizer sentido natural): <bait>` ou `SEM BAIT NESTE POST...`.
+- `carousel_runs` (schemas/store/API), `tiktok`/`social` e frontend (Galeria, RunCard, Performance, PerformanceCard) seguem usando só `bait_body`; o histórico de baits lê `bait_body` e compara por texto.
+- `scripts/seed-from-legacy.ts` lê apenas `config/baits.json` para baits `shared` (deduplicando por texto normalizado). `config/intriga.json` deixa de ser lido e é removido do repositório.
 
 ### 7. Banco: plano derivado + `routine_slots` fina
 
@@ -267,12 +264,12 @@ Mudanças de comportamento:
 ### 9. Pipeline e seed
 
 - `domain/content/effective.ts` lê `content_items` (`scope IN ('shared', role)`, `kind`, `active = true`) e mantém as regras de merge por texto normalizado.
-- `pipeline/select.ts` usa o novo store/consulta para arquétipos e baits; escolhe um bait por texto e lê o histórico recente de `carousel_runs.bait_text`.
-- `scripts/seed-from-legacy.ts` lê `config/archetypes.json`, `config/baits.json` e `config/intriga.json` (achatado, sem famílias) e grava via `replaceContentItemsForScope`.
+- `pipeline/select.ts` usa o novo store/consulta para arquétipos e baits; escolhe um bait gatilho por texto (50%) e lê o histórico recente de `carousel_runs.bait_body`.
+- `scripts/seed-from-legacy.ts` lê `config/archetypes.json` e `config/baits.json` e grava via `replaceContentItemsForScope`; `config/intriga.json` sai.
 
 ### 10. Arquivos previstos
 
-- **Migrations:** `012_content_items.sql`, `013_drop_media_usage.sql`, `014_drop_tiktok_metrics.sql`, `015_run_bait_text.sql`, `016_routine_slots.sql`.
+- **Migrations:** `012_content_items.sql`, `013_drop_media_usage.sql`, `014_drop_tiktok_metrics.sql`, `015_restore_simple_bait.sql`, `016_routine_slots.sql`.
 - **Backend:** `domain/content/items/{schemas,store,routes}.ts`, `domain/content/workspace.ts`, `domain/content/routes.ts`; remoção de `domain/archetypes/*` e de `domain/baits/*` (inclusive `families.ts`); ajustes em `app.ts`, `content/effective.ts`, `pipeline/{select,prompts}.ts`, `ai/copy.ts`, `pipeline/{gemini,deepseek}.ts`, `runs/{generate,store,schemas}.ts`, `tiktok/{store,schemas}.ts`, `social/{polling,metricsSync}.ts`, `media/store.ts`, `automation/{planner,slots,ticker,approve,routes}.ts`, `scripts/seed-from-legacy.ts`.
 - **Frontend:** `tabs/ContentWorkspacePage.tsx`, `components/content/{MediaLibraryPanel,ArchetypePanel,BaitsPanel,CombinationPreview}.tsx`; ajustes em `navigation.ts`, `tabLoaders.ts`, `App.tsx`, `components/Sidebar.tsx`, `types.ts`, `api.ts`, `queries.ts`, `GalleryPage.tsx`, `PerformancePage.tsx`, `RunCard.tsx`, `PerformanceCard.tsx`; remoção de `TextsPage.tsx` e `MediaPage.tsx`.
 - **Testes:** novos de migração (012–016), CRUD unificado, workspace/contadores, plano derivado e estado de slots; atualização dos testes de conteúdo efetivo, pipeline, mídia, runs, social, automação e scripts.
@@ -283,10 +280,10 @@ Mudanças de comportamento:
 - Workspace do tipo abre com imagens, arquétipos e baits do tipo editáveis, itens `shared` visíveis e somente leitura, contadores e prévia funcionando.
 - Workspace compartilhado edita textos `shared`, mídias `shared/random` e mídias `listo`; upload/remoção/nomeação IA funcionam nos escopos corretos.
 - Arquétipos e baits são criados, editados, reordenados, ativados/desativados e removidos via um único CRUD, com os mesmos campos; nenhum campo `family` ou `theme` existe em banco, API, seed ou UI.
-- `content_items` preserva textos/ordem/ativo das tabelas antigas (baits deduplicados por texto); merge e seleção de imagens/arquétipos continuam iguais, e baits são escolhidos de uma lista única sem repetir os recentes.
+- `content_items` preserva textos/ordem/ativo das tabelas antigas (baits deduplicados por texto); merge e seleção de imagens/arquétipos continuam iguais, e baits voltam a ser gatilhos simples escolhidos de uma lista única.
 - `media_usage` e `tiktok_metrics` não existem; uso de mídia e métricas atuais continuam corretos.
-- `carousel_runs.bait_text` preserva o valor antigo (`COALESCE(bait_seed, bait_body)`) e `bait_family`/`bait_seed`/`bait_body` não existem; Galeria/Performance/RunCard mostram o bait pelo novo campo.
-- Prompt não menciona famílias de intriga; toda referência de bait usa a mesma regra, e post sem bait ativo não inventa bait.
+- `carousel_runs` mantém `bait_body` (com fallback histórico de `bait_seed` antes do drop) e não tem mais `bait_family`/`bait_seed`; Galeria/Performance/RunCard mostram o bait normalmente.
+- Prompt não menciona famílias/sementes de intriga; volta a regra simples de `TEMA DO BAIT` / `BAIT PARA INSERIR`, e post sem bait não inventa bait.
 - Rotina continua agendando, aprovando, reprocessando e exibindo estados; slots históricos realmente executados são preservados; plano do dia não muda entre ticks.
 - `npm test`, `npm run build` e migração em banco limpo passam; migração em banco com dados preserva contagens e vínculos.
 
@@ -296,6 +293,6 @@ Mudanças de comportamento:
 - Algoritmo determinístico exato do plano diário (hash/seed, arredondamento de minutos e desempate), mantendo a distribuição dentro da janela e a estabilidade no dia.
 - Índices auxiliares de contadores (`carousel_runs`, `carousel_slides`) conforme plano de execução observado.
 - Rótulos, ordenação e formato dos números no frontend; detalhes visuais da prévia.
-- Redação final da regra unificada de bait no prompt, preservando tom, formato e proibições do `SYSTEM_INSTRUCTION` atual.
+- Restaurar a redação exata da regra simples de bait no prompt (pré-intriga), preservando tom, formato e proibições do `SYSTEM_INSTRUCTION` atual.
 - Estratégia de redirecionamento/alias de links antigos além de `/textos` e `/midias` (ex.: deep links de notificação), se algum ainda apontar para telas removidas.
 - Testes de concorrência do claim de `routine_slots` em mais de um processo, se o deploy passar a rodar múltiplas instâncias.
