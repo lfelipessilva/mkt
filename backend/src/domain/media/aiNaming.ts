@@ -240,6 +240,18 @@ export async function nameMediaAsset(
   }
 }
 
+export function hasConfiguredVisionProvider(
+  geminiApiKey: string,
+  hasModelClient: boolean,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (hasModelClient) return true;
+  if (geminiApiKey.trim()) return true;
+  const deepseekApiKey = (env.DEEPSEEK_API_KEY ?? "").trim();
+  const deepseekVisionModel = (env.DEEPSEEK_VISION_MODEL ?? "").trim();
+  return Boolean(deepseekApiKey && deepseekVisionModel);
+}
+
 let namingInFlight = false;
 
 /**
@@ -258,8 +270,19 @@ export async function namePendingMediaJob(
   };
 
   const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
-  if (!apiKey && !options.modelClient) {
-    return { ...empty, skippedReason: "GEMINI_API_KEY ausente" };
+  if (!hasConfiguredVisionProvider(apiKey, Boolean(options.modelClient))) {
+    const missing: string[] = [];
+    if (!apiKey) missing.push("GEMINI_API_KEY");
+    if (!(process.env.DEEPSEEK_API_KEY ?? "").trim()) {
+      missing.push("DEEPSEEK_API_KEY");
+    }
+    if (!(process.env.DEEPSEEK_VISION_MODEL ?? "").trim()) {
+      missing.push("DEEPSEEK_VISION_MODEL");
+    }
+    return {
+      ...empty,
+      skippedReason: `Nenhum provedor de visão configurado; variáveis ausentes: ${missing.join(", ")}`,
+    };
   }
 
   if (!isSiloEnabled()) {

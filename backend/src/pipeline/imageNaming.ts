@@ -85,32 +85,49 @@ Contexto: escopo=${scope}; categoria=${category}. ${subjectHint}
 Não use extensão, pontuação, números, emojis, aspas ou explicações.`;
 }
 
+interface DefaultVisionAdapters {
+  adapters: AIAdapter[];
+  missingConfig: string[];
+}
+
 function createDefaultVisionAdapters(
   env: Record<string, string | undefined>,
   apiKey?: string,
   model?: string
-): AIAdapter[] {
-  return resolveProviderOrder(env)
-    .filter(
-      (provider) =>
-        provider !== "deepseek" || Boolean(env.DEEPSEEK_VISION_MODEL?.trim())
-    )
-    .map((provider) => {
-      if (provider === "deepseek") {
-        return createDeepSeekAdapter({
+): DefaultVisionAdapters {
+  const adapters: AIAdapter[] = [];
+  const missingConfig: string[] = [];
+
+  for (const provider of resolveProviderOrder(env)) {
+    if (provider === "deepseek") {
+      if (!env.DEEPSEEK_VISION_MODEL?.trim()) {
+        missingConfig.push(
+          "DeepSeek vision não configurado: defina DEEPSEEK_VISION_MODEL"
+        );
+        continue;
+      }
+
+      adapters.push(
+        createDeepSeekAdapter({
           apiKey: env.DEEPSEEK_API_KEY ?? "",
           model: env.DEEPSEEK_MODEL || "deepseek-chat",
           visionModel: env.DEEPSEEK_VISION_MODEL ?? "",
           baseURL: env.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
-        });
-      }
+        })
+      );
+      continue;
+    }
 
-      return createGeminiAdapter({
+    adapters.push(
+      createGeminiAdapter({
         apiKey: apiKey !== undefined ? apiKey : env.GEMINI_API_KEY ?? "",
         model: model || env.GEMINI_MODEL || "gemini-2.5-flash",
         visionModel: model || env.GEMINI_VISION_MODEL,
-      });
-    });
+      })
+    );
+  }
+
+  return { adapters, missingConfig };
 }
 
 /**
@@ -126,6 +143,7 @@ export async function generateImageName(
     options.mimeType === "image/jpg" ? "image/jpeg" : options.mimeType;
 
   let adapters: AIAdapter[];
+  let missingConfig: string[] = [];
   if (options.modelClient) {
     adapters = [
       createGeminiAdapter({
@@ -137,14 +155,22 @@ export async function generateImageName(
   } else if (options.adapters) {
     adapters = options.adapters;
   } else {
-    adapters = createDefaultVisionAdapters(
+    const resolved = createDefaultVisionAdapters(
       process.env,
       options.apiKey,
       options.model
     );
+    adapters = resolved.adapters;
+    missingConfig = resolved.missingConfig;
   }
 
   try {
+    if (adapters.length === 0) {
+      throw new Error(
+        missingConfig.join("; ") || "Nenhum provedor de visão disponível"
+      );
+    }
+
     const result = await runWithFallback({
       capability: "vision",
       adapters,
@@ -164,10 +190,12 @@ export async function generateImageName(
 
     return { slug: result.value, usedAI: true };
   } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    const extra = missingConfig.filter((item) => !reason.includes(item));
     return {
       slug: fallback,
       usedAI: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: [reason, ...extra].join("; "),
     };
   }
 }

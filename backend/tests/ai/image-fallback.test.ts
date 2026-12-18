@@ -52,6 +52,29 @@ function deepSeekVisionOk(
   });
 }
 
+function deepSeekVisionFails(
+  counter: { calls: number; models: string[] },
+  status = 401
+) {
+  return createDeepSeekAdapter({
+    apiKey: "k",
+    visionModel: "deepseek-vl",
+    sleepFn: async () => {},
+    fetchFn: (async (_url: string | URL | Request, init?: RequestInit) => {
+      counter.calls++;
+      counter.models.push(JSON.parse(String(init?.body)).model);
+      return new Response(
+        JSON.stringify({ error: { message: "deepseek vision indisponível" } }),
+        {
+          status,
+          statusText: "Error",
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }) as unknown as typeof fetch,
+  });
+}
+
 async function withEnv<T>(
   patch: Record<string, string | undefined>,
   fn: () => Promise<T> | T
@@ -146,18 +169,28 @@ describe("ai: nomeação de imagens com fallback", () => {
     assert.match(result.error ?? "", /gemini offline/);
   });
 
-  it("sem chaves configuradas devolve fallback citando GEMINI_API_KEY", async () => {
-    const result = await generateImageName({
-      ...baseOptions,
-      adapters: [
-        createDeepSeekAdapter({ apiKey: "" }),
-        createGeminiAdapter({ apiKey: "" }),
-      ],
-    });
+  it("sem chaves configuradas reporta as chaves ausentes de cada provedor de visão", async () => {
+    let fetchCalled = false;
+    const result = await withFetch(
+      (async () => {
+        fetchCalled = true;
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+      () =>
+        generateImageName({
+          ...baseOptions,
+          adapters: [
+            createDeepSeekAdapter({ apiKey: "", visionModel: "deepseek-vl" }),
+            createGeminiAdapter({ apiKey: "" }),
+          ],
+        })
+    );
 
     assert.equal(result.slug, "minha_foto");
     assert.equal(result.usedAI, false);
-    assert.match(result.error ?? "", /GEMINI_API_KEY/);
+    assert.match(result.error ?? "", /DEEPSEEK_API_KEY ausente/);
+    assert.match(result.error ?? "", /GEMINI_API_KEY ausente/);
+    assert.equal(fetchCalled, false);
   });
 
   it("DeepSeek com visão configurado é tentado primeiro", async () => {
@@ -200,10 +233,31 @@ describe("ai: nomeação de imagens com fallback", () => {
     assert.equal(deepseek.calls, 0);
   });
 
+  it("DeepSeek vision falhando cai para Gemini", async () => {
+    const deepseek = { calls: 0, models: [] as string[] };
+    const geminiCalls = { calls: 0 };
+
+    const result = await generateImageName({
+      ...baseOptions,
+      adapters: [
+        deepSeekVisionFails(deepseek),
+        geminiOk("Homem Selfie Elevador", geminiCalls),
+      ],
+    });
+
+    assert.deepEqual(result, {
+      slug: "homem_selfie_elevador",
+      usedAI: true,
+    });
+    assert.equal(deepseek.calls, 2);
+    assert.deepEqual(deepseek.models, ["deepseek-vl", "deepseek-vl"]);
+    assert.equal(geminiCalls.calls, 1);
+  });
+
   it("sem adapters usa ordem do env e DeepSeek com visão do env", async () => {
     const deepseek = { calls: 0, models: [] as string[] };
 
-    await withEnv(
+    const result = await withEnv(
       {
         AI_PROVIDER_ORDER: "deepseek,gemini",
         AI_PROVIDER: undefined,
@@ -228,7 +282,29 @@ describe("ai: nomeação de imagens com fallback", () => {
         )
     );
 
+    assert.deepEqual(result, {
+      slug: "homem_selfie_elevador",
+      usedAI: true,
+    });
     assert.equal(deepseek.calls, 1);
     assert.deepEqual(deepseek.models, ["deepseek-vl"]);
+  });
+
+  it("ordem deepseek-only sem DEEPSEEK_VISION_MODEL nomeia a variável faltante", async () => {
+    const result = await withEnv(
+      {
+        AI_PROVIDER_ORDER: "deepseek",
+        AI_PROVIDER: undefined,
+        DEEPSEEK_API_KEY: "env-ds",
+        DEEPSEEK_VISION_MODEL: undefined,
+        GEMINI_API_KEY: undefined,
+      },
+      () => generateImageName(baseOptions)
+    );
+
+    assert.equal(result.slug, "minha_foto");
+    assert.equal(result.usedAI, false);
+    assert.match(result.error ?? "", /DEEPSEEK_VISION_MODEL/);
+    assert.doesNotMatch(result.error ?? "", /Nenhum provedor de IA/);
   });
 });
