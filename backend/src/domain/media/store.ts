@@ -478,48 +478,6 @@ export function getUsageDays(override?: number): number {
 }
 
 /**
- * Records usage of media assets for a carousel run in the media_usage table.
- */
-export async function recordMediaUsage(
-  runId: string,
-  mediaIds: string[],
-  poolInstance?: Pool,
-  usedAt?: Date
-): Promise<void> {
-  if (!mediaIds || mediaIds.length === 0) {
-    return;
-  }
-
-  const p = poolInstance || getPool();
-  const uniqueMediaIds = [...new Set(mediaIds)];
-
-  const values: string[] = [];
-  const params: unknown[] = [runId];
-
-  if (usedAt) {
-    params.push(usedAt);
-    const dateParamIdx = params.length;
-    for (let i = 0; i < uniqueMediaIds.length; i++) {
-      params.push(uniqueMediaIds[i]);
-      values.push(`($${params.length}, $1, $${dateParamIdx})`);
-    }
-  } else {
-    for (let i = 0; i < uniqueMediaIds.length; i++) {
-      params.push(uniqueMediaIds[i]);
-      values.push(`($${params.length}, $1, NOW())`);
-    }
-  }
-
-  const query = `
-    INSERT INTO media_usage (media_id, run_id, used_at)
-    VALUES ${values.join(", ")}
-    ON CONFLICT (media_id, run_id) DO UPDATE SET used_at = EXCLUDED.used_at
-  `;
-
-  await p.query(query, params);
-}
-
-/**
  * Returns a set of filenames of media assets recently used for a given role within the day window.
  */
 export async function recentlyUsedFilenames(
@@ -553,11 +511,12 @@ export async function recentlyUsedFilenames(
 
   const query = `
     SELECT DISTINCT ma.filename
-    FROM media_usage mu
-    JOIN media_assets ma ON mu.media_id = ma.id
-    JOIN carousel_runs cr ON mu.run_id = cr.id
+    FROM carousel_slides cs
+    JOIN media_assets ma ON ma.id = cs.media_id
+    JOIN carousel_runs cr ON cr.id = cs.run_id
     WHERE (cr.account_role::text = $1::text OR ma.scope::text = $1::text)
-      AND mu.used_at >= NOW() - ($2 * INTERVAL '1 day')
+      AND cr.status <> 'failed'
+      AND COALESCE(cr.generated_at, cr.created_at) >= NOW() - ($2 * INTERVAL '1 day')
     ORDER BY ma.filename ASC
   `;
 

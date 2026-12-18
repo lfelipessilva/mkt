@@ -33,7 +33,7 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE auto_post_slots, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
+      "TRUNCATE TABLE auto_post_slots, tiktok_posts, dispatch_events, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     await pool.query(

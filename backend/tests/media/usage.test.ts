@@ -10,7 +10,6 @@ import { closePool } from "../../src/shared/db/client.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
 import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import {
-  recordMediaUsage,
   recentlyUsedFilenames,
   upsertMediaAsset,
 } from "../../src/domain/media/store.js";
@@ -63,8 +62,40 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
   });
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE TABLE media_usage, carousel_runs, media_assets, accounts CASCADE;");
+    await pool.query("TRUNCATE TABLE carousel_slides, carousel_runs, media_assets, accounts CASCADE;");
   });
+
+  async function insertRun(options: {
+    accountId: string;
+    role?: string;
+    status?: string;
+    generatedAt?: Date;
+  }): Promise<string> {
+    const res = await pool.query(
+      `INSERT INTO carousel_runs (account_id, account_role, archetype_title, legenda, status, generated_at)
+       VALUES ($1, $2, 'Arquetipo Teste', 'Legenda Teste', $3, $4)
+       RETURNING id`,
+      [
+        options.accountId,
+        options.role ?? "single_woman",
+        options.status ?? "generated",
+        options.generatedAt ?? new Date(),
+      ]
+    );
+    return res.rows[0].id;
+  }
+
+  async function insertSlide(
+    runId: string,
+    position: number,
+    mediaId: string | null
+  ): Promise<void> {
+    await pool.query(
+      `INSERT INTO carousel_slides (run_id, position, storage_path, media_id)
+       VALUES ($1, $2, $3, $4)`,
+      [runId, position, `output/run/${runId}/slide_${position}.jpg`, mediaId]
+    );
+  }
 
   after(async () => {
     await closePool();
@@ -79,8 +110,8 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
     }
   });
 
-  describe("Step 1: recordMediaUsage and recentlyUsedFilenames pool exclusion", () => {
-    it("records media usage and excludes used filename from available() pool within window", async () => {
+  describe("Step 1: recentlyUsedFilenames derived from carousel_slides", () => {
+    it("derives media usage from slides and excludes used filename from available() pool within window", async () => {
       // 1. Create account
       await upsertAccount(
         {
@@ -113,24 +144,17 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      // 3. Create a carousel run
-      const runRes = await pool.query(
-        `INSERT INTO carousel_runs (id, account_id, account_role, archetype_title, legenda)
-         VALUES (gen_random_uuid(), 'acc_woman_1', 'single_woman', 'Arquetipo 1', 'Legenda 1')
-         RETURNING id`
-      );
-      const runId = runRes.rows[0].id;
+      // 3. Create a carousel run with a slide using asset1
+      const runId = await insertRun({ accountId: "acc_woman_1" });
+      await insertSlide(runId, 1, asset1.id);
 
-      // 4. Record usage for asset1
-      await recordMediaUsage(runId, [asset1.id], pool);
-
-      // 5. Query recently used filenames for single_woman
+      // 4. Query recently used filenames for single_woman
       const usedFilenames = await recentlyUsedFilenames("single_woman", 7, pool);
       assert.ok(usedFilenames instanceof Set);
       assert.ok(usedFilenames.has("woman_capa_1.jpg"), "usedFilenames should have woman_capa_1.jpg");
       assert.ok(!usedFilenames.has("woman_capa_2.jpg"), "usedFilenames should not have woman_capa_2.jpg");
 
-      // 6. Test available() pool exclusion
+      // 5. Test available() pool exclusion
       const poolImages = [
         { filename: "woman_capa_1.jpg", path: "/path/to/woman_capa_1.jpg" },
         { filename: "woman_capa_2.jpg", path: "/path/to/woman_capa_2.jpg" },
@@ -171,19 +195,18 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      const runRes = await pool.query(
-        `INSERT INTO carousel_runs (id, account_id, account_role, archetype_title, legenda)
-         VALUES (gen_random_uuid(), 'acc_woman_2', 'single_woman', 'Arquetipo 2', 'Legenda 2')
-         RETURNING id`
-      );
-      const runId = runRes.rows[0].id;
+      const runRecent = await insertRun({
+        accountId: "acc_woman_2",
+        generatedAt: new Date(),
+      });
+      await insertSlide(runRecent, 1, assetRecent.id);
 
-      // Record recent usage (now)
-      await recordMediaUsage(runId, [assetRecent.id], pool);
-
-      // Record old usage (10 days ago)
       const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
-      await recordMediaUsage(runId, [assetOld.id], pool, tenDaysAgo);
+      const runOld = await insertRun({
+        accountId: "acc_woman_2",
+        generatedAt: tenDaysAgo,
+      });
+      await insertSlide(runOld, 1, assetOld.id);
 
       // Within 7 days window:
       const used7Days = await recentlyUsedFilenames("single_woman", 7, pool);
@@ -226,28 +249,18 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      const runWoman = await pool.query(
-        `INSERT INTO carousel_runs (id, account_id, account_role, archetype_title, legenda)
-         VALUES (gen_random_uuid(), 'acc_woman_3', 'single_woman', 'Arquetipo W', 'Legenda W')
-         RETURNING id`
-      );
-      await recordMediaUsage(runWoman.rows[0].id, [assetWoman.id], pool);
+      const runWoman = await insertRun({
+        accountId: "acc_woman_3",
+        role: "single_woman",
+      });
+      await insertSlide(runWoman, 1, assetWoman.id);
 
       const usedForMan = await recentlyUsedFilenames("single_man", 7, pool);
       assert.equal(usedForMan.has("capa_w.jpg"), false);
     });
 
-    it("handles empty mediaIds and duplicates gracefully", async () => {
+    it("does not duplicate a media asset used in multiple slides of the same run", async () => {
       await pool.query(`INSERT INTO accounts (id, persona, role) VALUES ('acc_temp', 'Temp', 'single_woman');`);
-      const runRes = await pool.query(
-        `INSERT INTO carousel_runs (id, account_id, account_role, archetype_title, legenda)
-         VALUES (gen_random_uuid(), 'acc_temp', 'single_woman', 'Temp', 'Legenda')
-         RETURNING id`
-      );
-      const runId = runRes.rows[0].id;
-
-      // Empty array should not throw
-      await recordMediaUsage(runId, [], pool);
 
       const asset = await upsertMediaAsset(
         {
@@ -259,10 +272,39 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      // Duplicate ids in single call
-      await recordMediaUsage(runId, [asset.id, asset.id], pool);
+      const runId = await insertRun({ accountId: "acc_temp" });
+      await insertSlide(runId, 1, asset.id);
+      await insertSlide(runId, 2, asset.id);
+
       const used = await recentlyUsedFilenames("single_woman", 7, pool);
-      assert.ok(used.has("temp.jpg"));
+      assert.deepEqual([...used], ["temp.jpg"]);
+    });
+
+    it("ignores failed runs and slides without media_id", async () => {
+      await pool.query(`INSERT INTO accounts (id, persona, role) VALUES ('acc_temp', 'Temp', 'single_woman');`);
+
+      const assetFailed = await upsertMediaAsset(
+        {
+          scope: "single_woman",
+          category: "aleatorias",
+          storage_path: "media/single_woman/aleatorias/failed.jpg",
+          filename: "failed.jpg",
+        },
+        pool
+      );
+
+      const failedRunId = await insertRun({
+        accountId: "acc_temp",
+        status: "failed",
+      });
+      await insertSlide(failedRunId, 1, assetFailed.id);
+
+      const okRunId = await insertRun({ accountId: "acc_temp" });
+      await insertSlide(okRunId, 1, null);
+
+      const used = await recentlyUsedFilenames("single_woman", 7, pool);
+      assert.equal(used.has("failed.jpg"), false);
+      assert.equal(used.size, 0);
     });
   });
 
@@ -360,13 +402,12 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      // Record usage for woman_capa_1.jpg
-      const runRes = await pool.query(
-        `INSERT INTO carousel_runs (id, account_id, account_role, archetype_title, legenda)
-         VALUES (gen_random_uuid(), 'acc_select_usage', 'single_woman', 'Arquetipo Prev', 'Legenda Prev')
-         RETURNING id`
-      );
-      await recordMediaUsage(runRes.rows[0].id, [asset1.id], pool);
+      // Record usage for woman_capa_1.jpg via a previous carousel slide
+      const previousRunId = await insertRun({
+        accountId: "acc_select_usage",
+        role: "single_woman",
+      });
+      await insertSlide(previousRunId, 1, asset1.id);
 
       // Run selection for account without passing explicit usage; it should load from DB!
       const selection = await selectCarouselForAccount("acc_select_usage", {

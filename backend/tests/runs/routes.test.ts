@@ -127,7 +127,7 @@ describe("Task 12: Generation jobs API (carousels routes)", { timeout: 60000 }, 
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
+      "TRUNCATE TABLE carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {

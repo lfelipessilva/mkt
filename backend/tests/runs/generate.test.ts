@@ -122,7 +122,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
   });
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE TABLE media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;");
+    await pool.query("TRUNCATE TABLE carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;");
 
     // Clean output directory for each test
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {
@@ -200,7 +200,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
   });
 
   describe("Step 1: Test with skipRender: true, mockCopy -> DB rows status = generated, slides count >= 1", () => {
-    it("persists run, slides, media_usage and writes output meta.json without rendering images", async () => {
+    it("persists run, slides with media_id and writes output meta.json without rendering images", async () => {
       const run = await generateOneCarousel({
         accountId: "acc_woman_elegante",
         mockCopy,
@@ -252,12 +252,12 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
         assert.ok(slide.media_id, "media_id should be linked");
       }
 
-      // 4. Verify media_usage table in DB
+      // 4. Verify every slide links a media_id in carousel_slides
       const dbUsageResult = await pool.query(
-        "SELECT * FROM media_usage WHERE run_id = $1",
+        "SELECT COUNT(*)::int AS count FROM carousel_slides WHERE run_id = $1 AND media_id IS NOT NULL",
         [run.id]
       );
-      assert.equal(dbUsageResult.rows.length, run.slides.length);
+      assert.equal(dbUsageResult.rows[0].count, run.slides.length);
 
       assert.ok(run.output_dir!.startsWith("output/"), "output_dir should be portable");
       assert.ok(
@@ -363,7 +363,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
       assert.equal(dbRun?.job_id, jobId);
     });
 
-    it("excludes recently used media in subsequent selections via Postgres media_usage", async () => {
+    it("excludes recently used media in subsequent selections via carousel_slides", async () => {
       // First generation records media usage
       const run = await generateOneCarousel({
         accountId: "acc_woman_elegante",
@@ -413,7 +413,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
       const fetched = await getCarouselRun(run.id, pool);
       assert.equal(fetched?.status, "dispatched");
 
-      // 3. deleteCarouselRun (cascades to slides & media_usage)
+      // 3. deleteCarouselRun (cascades to slides)
       const deleted = await deleteCarouselRun(run.id, pool);
       assert.equal(deleted, true);
 
@@ -425,12 +425,6 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
         [run.id]
       );
       assert.equal(slidesAfterDelete.rows.length, 0);
-
-      const usageAfterDelete = await pool.query(
-        "SELECT * FROM media_usage WHERE run_id = $1",
-        [run.id]
-      );
-      assert.equal(usageAfterDelete.rows.length, 0);
     });
 
     it("throws 404 when account does not exist", async () => {

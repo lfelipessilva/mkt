@@ -186,7 +186,6 @@ describe("Task 13: Cron, bot, auto-dispatch hooks", { timeout: 60000 }, () => {
     await pool.query("DELETE FROM carousel_slides");
     await pool.query("DELETE FROM carousel_runs");
     await pool.query("DELETE FROM generation_jobs");
-    await pool.query("DELETE FROM media_usage");
     await pool.query("DELETE FROM accounts");
     await pool.query("DELETE FROM app_settings");
   });

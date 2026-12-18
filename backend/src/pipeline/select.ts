@@ -12,12 +12,11 @@ import { loadEffectiveForAccount } from "../domain/content/effective.js";
 import type { ContentItem } from "../domain/content/items/schemas.js";
 import {
   getUsageDays,
-  recordMediaUsage,
   recentlyUsedFilenames,
   listActiveMediaImages,
 } from "../domain/media/store.js";
 
-export { getUsageDays, recordMediaUsage, recentlyUsedFilenames };
+export { getUsageDays, recentlyUsedFilenames };
 
 const IMAGE_RE = /\.(jpe?g|png|webp)$/i;
 
