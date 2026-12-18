@@ -1,10 +1,5 @@
 import React from "react";
-import {
-  ACCOUNT_ROLES,
-  ROLE_LABELS,
-  type ContentScope,
-  type NavTab,
-} from "../types";
+import type { ContentScope, NavTab } from "../types";
 import { useAccount } from "../context";
 import { useAuth } from "./LoginGate";
 import { TAB_PATHS, workspaceUrl } from "../navigation";
@@ -13,7 +8,6 @@ import {
   TrendingUp,
   Image as GalleryIcon,
   Users,
-  FileText,
   FolderArchive,
   SlidersHorizontal,
   LogOut,
@@ -26,7 +20,6 @@ export interface SidebarProps {
   currentTab: NavTab;
   workspaceScope?: ContentScope;
   onSelectTab: (tab: NavTab) => void;
-  onSelectWorkspace: (scope: ContentScope) => void;
   onNavigate?: () => void;
   onClose?: () => void;
 }
@@ -36,8 +29,6 @@ interface NavItem {
   label: string;
   sublabel?: string;
   icon: React.ComponentType<{ className?: string }>;
-  /** When present, the item navigates to a content workspace scope. */
-  scope?: ContentScope;
 }
 
 interface NavGroup {
@@ -51,23 +42,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "desempenho", label: "Desempenho", icon: TrendingUp },
       { id: "galeria", label: "Galeria", icon: GalleryIcon },
-    ],
-  },
-  {
-    title: "Conteúdo",
-    items: [
-      {
-        id: "compartilhado",
-        label: "Compartilhado & Listo",
-        icon: FolderArchive,
-        scope: "shared",
-      },
-      ...ACCOUNT_ROLES.map((role) => ({
-        id: "tipos" as NavTab,
-        label: ROLE_LABELS[role],
-        icon: FileText,
-        scope: role,
-      })),
+      { id: "tipos", label: "Conteúdo", icon: FolderArchive },
     ],
   },
   {
@@ -83,7 +58,6 @@ export function Sidebar({
   currentTab,
   workspaceScope,
   onSelectTab,
-  onSelectWorkspace,
   onNavigate,
   onClose,
 }: SidebarProps): React.JSX.Element {
@@ -92,20 +66,23 @@ export function Sidebar({
   const { logout } = useAuth();
 
   const isItemActive = (item: NavItem): boolean => {
-    if (!item.scope) return currentTab === item.id;
-    if (item.scope === "shared") return currentTab === "compartilhado";
-    return currentTab === "tipos" && workspaceScope === item.scope;
+    if (item.id === "tipos") {
+      return currentTab === "tipos" || currentTab === "compartilhado";
+    }
+    return currentTab === item.id;
   };
 
   const itemHref = (item: NavItem): string =>
-    item.scope ? workspaceUrl(item.scope) : TAB_PATHS[item.id];
+    item.id === "tipos"
+      ? workspaceUrl(
+          workspaceScope && workspaceScope !== "shared"
+            ? workspaceScope
+            : "single_man"
+        )
+      : TAB_PATHS[item.id];
 
   const handleSelect = (item: NavItem) => {
-    if (item.scope) {
-      onSelectWorkspace(item.scope);
-    } else {
-      onSelectTab(item.id);
-    }
+    onSelectTab(item.id);
     onNavigate?.();
   };
 
@@ -178,7 +155,7 @@ export function Sidebar({
               {group.items.map((item) => {
                 const isActive = isItemActive(item);
                 const Icon = item.icon;
-                const key = `${item.id}-${item.scope ?? "tab"}`;
+                const key = item.id;
                 return (
                   <li key={key}>
                     <a
