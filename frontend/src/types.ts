@@ -534,7 +534,7 @@ export type NavTab =
   | "contas"
   | "textos"
   | "midias"
-  | "integracoes";
+  | "rotina";
 
 export interface AccountContextValue {
   selectedAccountId: string; // "all" | accountId

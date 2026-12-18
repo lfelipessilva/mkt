@@ -54,7 +54,7 @@ describe("Task 13: Deep link galeria (TDD)", () => {
         "contas",
         "textos",
         "midias",
-        "integracoes",
+        "rotina",
       ] as const;
 
       for (const tab of tabs) {
