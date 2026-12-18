@@ -1,7 +1,10 @@
 import type {
   ContentItemInput,
   ContentItemStats,
+  ContentKind,
+  ContentScope,
   ContentWorkspaceResponse,
+  MediaScope,
   WorkspaceContentItem,
   WorkspaceMediaAsset,
 } from "../../types";
@@ -29,6 +32,28 @@ export interface CombinationDraw {
 }
 
 const MIN_ACTIVE_RANDOM = 3;
+
+export type WorkspacePanelKind = "media" | "archetypes" | "baits";
+
+/**
+ * Scope-specific React key for a workspace panel so switching scopes remounts
+ * the panel and drops local state (selected upload files, unsaved drafts).
+ */
+export function workspacePanelKey(
+  scope: ContentScope | MediaScope,
+  panel: WorkspacePanelKind
+): string {
+  return `${scope}-${panel}`;
+}
+
+/** Draft source key that also distinguishes scopes when item lists are equal or empty. */
+export function buildItemsSourceKey(
+  scope: ContentScope,
+  kind: ContentKind,
+  items: ReadonlyArray<{ id: string }>
+): string {
+  return `${scope}:${kind}:${items.map((item) => item.id).join("|")}`;
+}
 
 export function formatShortDate(value?: string | null): string {
   if (!value) return "—";

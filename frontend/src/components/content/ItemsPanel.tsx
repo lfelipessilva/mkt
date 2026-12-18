@@ -15,10 +15,12 @@ import type {
   ContentItemInput,
   ContentItemStats,
   ContentKind,
+  ContentScope,
   WorkspaceContentItem,
 } from "../../types";
 import {
   buildContentItemInputs,
+  buildItemsSourceKey,
   formatAvgViews,
   formatShortDate,
   toDraftContentItems,
@@ -26,6 +28,7 @@ import {
 } from "./content-utils";
 
 export interface ItemsPanelProps {
+  scope: ContentScope;
   kind: ContentKind;
   title: string;
   description: string;
@@ -76,6 +79,7 @@ function originTone(origin: string): BadgeTone {
 }
 
 export function ItemsPanel({
+  scope,
   kind,
   title,
   description,
@@ -92,7 +96,7 @@ export function ItemsPanel({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const sourceKey = `${kind}:${items.map((item) => item.id).join("|")}`;
+  const sourceKey = buildItemsSourceKey(scope, kind, items);
 
   useEffect(() => {
     setDraft((prev) => (prev && prev.sourceKey === sourceKey ? prev : null));

@@ -14,6 +14,7 @@ import { ArchetypePanel } from "../components/content/ArchetypePanel";
 import { BaitsPanel } from "../components/content/BaitsPanel";
 import { CombinationPreview } from "../components/content/CombinationPreview";
 import { MediaLibraryPanel } from "../components/content/MediaLibraryPanel";
+import { workspacePanelKey } from "../components/content/content-utils";
 import {
   Badge,
   Button,
@@ -196,6 +197,7 @@ export function ContentWorkspacePage({
       {isShared ? (
         <>
           <MediaLibraryPanel
+            key={workspacePanelKey("shared", "media")}
             title="Mídias Compartilhadas"
             description="Imagens random compartilhadas exibidas em todos os tipos."
             scope="shared"
@@ -205,6 +207,7 @@ export function ContentWorkspacePage({
             onChanged={handleMediaChanged}
           />
           <MediaLibraryPanel
+            key={workspacePanelKey("listo", "media")}
             title="Mídias Listo"
             description="Imagens da marca Listo usadas no slide final dos carrosséis."
             scope="listo"
@@ -214,15 +217,24 @@ export function ContentWorkspacePage({
             onChanged={handleMediaChanged}
           />
           <ArchetypePanel
+            key={workspacePanelKey("shared", "archetypes")}
+            scope="shared"
             items={archetypes}
             loading={loading}
             onSave={handleSave}
           />
-          <BaitsPanel items={baits} loading={loading} onSave={handleSave} />
+          <BaitsPanel
+            key={workspacePanelKey("shared", "baits")}
+            scope="shared"
+            items={baits}
+            loading={loading}
+            onSave={handleSave}
+          />
         </>
       ) : (
         <>
           <MediaLibraryPanel
+            key={workspacePanelKey(scope, "media")}
             title={`Mídias — ${ROLE_LABELS[scope]}`}
             description="Capas e imagens random específicas deste tipo. As imagens compartilhadas aparecem somente leitura."
             scope={scope}
@@ -236,6 +248,8 @@ export function ContentWorkspacePage({
             onChanged={handleMediaChanged}
           />
           <ArchetypePanel
+            key={workspacePanelKey(scope, "archetypes")}
+            scope={scope}
             items={ownArchetypes}
             sharedItems={sharedArchetypes}
             loading={loading}
@@ -243,6 +257,8 @@ export function ContentWorkspacePage({
             onEditShared={() => onSelectScope("shared")}
           />
           <BaitsPanel
+            key={workspacePanelKey(scope, "baits")}
+            scope={scope}
             items={ownBaits}
             sharedItems={sharedBaits}
             loading={loading}

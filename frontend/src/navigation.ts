@@ -1,4 +1,9 @@
-import type { AccountRole, ContentScope, NavTab } from "./types";
+import {
+  ACCOUNT_ROLES,
+  type AccountRole,
+  type ContentScope,
+  type NavTab,
+} from "./types.ts";
 
 export const NAV_TABS: readonly NavTab[] = [
   "desempenho",
@@ -19,15 +24,8 @@ export const TAB_PATHS: Record<NavTab, string> = {
   rotina: "/rotina",
 };
 
-const WORKSPACE_ROLES: readonly AccountRole[] = [
-  "single_man",
-  "single_woman",
-  "couple_men",
-  "couple_women",
-];
-
 function isWorkspaceRole(value: string): value is AccountRole {
-  return (WORKSPACE_ROLES as readonly string[]).includes(value);
+  return (ACCOUNT_ROLES as readonly string[]).includes(value);
 }
 
 /** Canonical URL for a content workspace scope. */
@@ -169,7 +167,7 @@ export function resolveLocation(pathname: string, search: string): ResolvedLocat
         ? "shared"
         : candidate && candidate !== "shared"
           ? candidate
-          : WORKSPACE_ROLES[0];
+          : ACCOUNT_ROLES[0];
     return { tab, workspaceScope, url: workspaceUrl(workspaceScope) };
   }
 
