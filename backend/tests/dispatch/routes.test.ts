@@ -54,7 +54,7 @@ describe("Task 15: Dispatch (Send button) routes & service", { timeout: 60000 },
     delete process.env.TELEGRAM_CHAT_ID;
 
     await pool.query(
-      "TRUNCATE TABLE dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {

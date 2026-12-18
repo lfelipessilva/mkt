@@ -82,7 +82,7 @@ describe("Task 8: Full End-to-End Verification of Buffer TikTok Publishing", { t
   beforeEach(async () => {
     resetMockSilo();
     await pool.query(
-      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {

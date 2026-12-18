@@ -8,7 +8,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { closePool } from "../../src/shared/db/client.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import {
   recordMediaUsage,
   recentlyUsedFilenames,
@@ -309,9 +309,10 @@ describe("Task 10: Usage in Postgres & rotation", { timeout: 60000 }, () => {
         pool
       );
 
-      await replaceArchetypesForScope(
+      await replaceContentItemsForScope(
         "single_woman",
-        [{ title: "Compre e economize", sort_order: 1 }],
+        "archetype",
+        [{ text: "Compre e economize", sort_order: 1 }],
         pool
       );
 

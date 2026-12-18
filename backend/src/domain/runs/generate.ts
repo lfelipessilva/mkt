@@ -157,9 +157,6 @@ export async function generateOneCarousel(
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
-      baitFamily: selection.baitFamily,
-      baitSeed: selection.baitSeed,
-      lastBaitFamily: selection.lastBaitFamily,
       slides: selection.slides,
     });
   }
@@ -293,8 +290,6 @@ export async function generateOneCarousel(
       account_role: selection.role,
       archetype_title: selection.arquetipoTitulo,
       bait_body: selection.baitTrigger,
-      bait_family: selection.baitFamily,
-      bait_seed: selection.baitSeed,
       tema: copy.tema_escolhido,
       legenda: copy.legenda_tiktok,
       status: "generated",

@@ -5,18 +5,12 @@ import dotenv from "dotenv";
 import type { Pool } from "pg";
 import { getPool, closePool } from "../src/shared/db/client.js";
 import { upsertAccount } from "../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../src/domain/content/items/store.js";
 import type { AccountRole } from "../src/domain/accounts/schemas.js";
 import type {
   ContentScope,
-  ArchetypeItemInput,
-} from "../src/domain/archetypes/schemas.js";
-import type { BaitItemInput } from "../src/domain/baits/schemas.js";
-import {
-  INTRIGA_FAMILIES,
-  type IntrigaFamily,
-} from "../src/domain/baits/families.js";
+  ContentItemInput,
+} from "../src/domain/content/items/schemas.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
@@ -252,7 +246,7 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
       }
 
       const seen = new Set<string>();
-      const deduped: ArchetypeItemInput[] = [];
+      const deduped: ContentItemInput[] = [];
 
       for (const item of rawList) {
         const rawTitle = typeof item === "string" ? item : item.title;
@@ -263,7 +257,7 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
         if (!seen.has(key)) {
           seen.add(key);
           deduped.push({
-            title,
+            text: title,
             sort_order: deduped.length,
             active:
               typeof item === "object" && item.active !== undefined
@@ -274,7 +268,7 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
       }
 
       if (deduped.length > 0 || (scope === "shared" && hasSharedInLegacy)) {
-        await replaceArchetypesForScope(scope, deduped, p);
+        await replaceContentItemsForScope(scope, "archetype", deduped, p);
         result.archetypesCount += deduped.length;
         if (!result.rolesSeeded.includes(scope)) {
           result.rolesSeeded.push(scope);
@@ -283,11 +277,9 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
     }
   }
 
-  // 3. Seed Baits (scope = shared)
-  // Mistério vem de baits.json (family = null); intriga vem de intriga.json
-  // com a família preenchida. O arquivo é a origem; o banco é o runtime.
+  // 3. Seed Baits (scope = shared, only config/baits.json)
   const seenBaits = new Set<string>();
-  const dedupedBaits: BaitItemInput[] = [];
+  const dedupedBaits: ContentItemInput[] = [];
 
   const baitsFile = path.join(configDir, "baits.json");
   if (await fileExists(baitsFile)) {
@@ -310,8 +302,7 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
       if (seenBaits.has(key)) continue;
       seenBaits.add(key);
       dedupedBaits.push({
-        body,
-        family: null,
+        text: body,
         sort_order: dedupedBaits.length,
         active:
           typeof item === "object" && item.active !== undefined
@@ -321,36 +312,8 @@ export async function seedFromLegacy(options: SeedOptions = {}): Promise<SeedRes
     }
   }
 
-  const intrigaFile = path.join(configDir, "intriga.json");
-  if (await fileExists(intrigaFile)) {
-    const rawContent = await fs.readFile(intrigaFile, "utf-8");
-    const rawData = JSON.parse(rawContent) as unknown;
-
-    if (rawData && typeof rawData === "object" && !Array.isArray(rawData)) {
-      for (const family of INTRIGA_FAMILIES) {
-        const list = (rawData as Record<string, unknown>)[family];
-        if (!Array.isArray(list)) continue;
-
-        for (const item of list) {
-          const body = typeof item === "string" ? item.trim() : "";
-          if (!body) continue;
-
-          const key = body.toLowerCase();
-          if (seenBaits.has(key)) continue;
-          seenBaits.add(key);
-          dedupedBaits.push({
-            body,
-            family: family as IntrigaFamily,
-            sort_order: dedupedBaits.length,
-            active: true,
-          });
-        }
-      }
-    }
-  }
-
   if (dedupedBaits.length > 0) {
-    await replaceBaitsForScope("shared", dedupedBaits, p);
+    await replaceContentItemsForScope("shared", "bait", dedupedBaits, p);
     result.baitsCount = dedupedBaits.length;
   }
 

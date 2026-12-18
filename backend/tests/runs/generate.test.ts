@@ -9,8 +9,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { closePool } from "../../src/shared/db/client.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import { upsertMediaAsset, recentlyUsedFilenames } from "../../src/domain/media/store.js";
 import { generateOneCarousel } from "../../src/domain/runs/generate.js";
 import {
@@ -123,7 +122,7 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
   });
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE TABLE media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;");
+    await pool.query("TRUNCATE TABLE media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;");
 
     // Clean output directory for each test
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {
@@ -143,14 +142,16 @@ describe("Task 11: Persist runs + slides on generate", { timeout: 60000 }, () =>
     );
 
     // Seed archetypes & baits
-    await replaceArchetypesForScope(
+    await replaceContentItemsForScope(
       "single_woman",
-      [{ title: "Guarda-Roupa Inteligente", sort_order: 1 }],
+      "archetype",
+      [{ text: "Guarda-Roupa Inteligente", sort_order: 1 }],
       pool
     );
-    await replaceBaitsForScope(
+    await replaceContentItemsForScope(
       "single_woman",
-      [{ body: "Você ainda comete esse erro clássico?", sort_order: 1 }],
+      "bait",
+      [{ text: "Você ainda comete esse erro clássico?", sort_order: 1 }],
       pool
     );
 

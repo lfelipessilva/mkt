@@ -34,7 +34,7 @@ import {
   MediaCategorySchema,
   SignMediaPathsSchema,
 } from "./schemas.js";
-import { ContentScopeSchema, type ContentScope } from "../archetypes/schemas.js";
+import { ContentScopeSchema, type ContentScope } from "../content/items/schemas.js";
 
 export const mediaRoutes: FastifyPluginAsync = async (app) => {
   // GET /api/v1/media/file?path=

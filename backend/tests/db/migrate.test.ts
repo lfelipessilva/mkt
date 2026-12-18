@@ -35,8 +35,7 @@ describe('Database migrations', { timeout: 60000 }, () => {
 
     const expectedTables = [
       'accounts',
-      'archetypes',
-      'baits',
+      'content_items',
       'media_assets',
       'media_usage',
       'generation_jobs',
@@ -72,6 +71,7 @@ describe('Database migrations', { timeout: 60000 }, () => {
     const expectedEnums = [
       'account_role',
       'content_scope',
+      'content_kind',
       'media_category',
       'run_status',
       'tiktok_tracking_mode',

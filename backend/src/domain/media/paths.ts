@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AppError } from "../../shared/errors.js";
-import type { ContentScope } from "../archetypes/schemas.js";
+import type { ContentScope } from "../content/items/schemas.js";
 
 export const MEDIA_SCOPES = [
   "shared",

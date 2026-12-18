@@ -1,31 +1,19 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { closePool } from "../../src/shared/db/client.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import { upsertMediaAsset } from "../../src/domain/media/store.js";
 import { createCarouselRun } from "../../src/domain/runs/store.js";
 import {
-  intrigaSeedKey,
   loadBaitUsageForAccount,
   selectCarouselForAccount,
 } from "../../src/pipeline/select.js";
 
 const { Pool } = pg;
-const here = path.dirname(fileURLToPath(import.meta.url));
-const library = JSON.parse(
-  fs.readFileSync(path.resolve(here, "../../../config/intriga.json"), "utf8")
-) as Record<string, string[]>;
-const intrigueBaits = Object.entries(library).flatMap(([family, seeds]) =>
-  seeds.map((body) => ({ body, family }))
-);
 
 describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, () => {
   let container: StartedPostgreSqlContainer | null = null;
@@ -53,13 +41,6 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
       },
       pool
     );
-
-    await replaceArchetypesForScope(
-      "shared",
-      [{ title: "Título base", sort_order: 1, active: true }],
-      pool
-    );
-    await replaceBaitsForScope("shared", intrigueBaits, pool);
 
     await upsertMediaAsset(
       {
@@ -92,6 +73,28 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
     );
   });
 
+  beforeEach(async () => {
+    await pool.query(
+      "TRUNCATE TABLE carousel_slides, carousel_runs, generation_jobs, content_items CASCADE;"
+    );
+    await replaceContentItemsForScope(
+      "shared",
+      "archetype",
+      [{ text: "Título base", sort_order: 1, active: true }],
+      pool
+    );
+    await replaceContentItemsForScope(
+      "shared",
+      "bait",
+      [
+        { text: "a regra do primeiro gole", sort_order: 0, active: true },
+        { text: "a regra do segundo café", sort_order: 1, active: true },
+        { text: "o truque da toalha", sort_order: 2, active: true },
+      ],
+      pool
+    );
+  });
+
   after(async () => {
     await closePool();
     if (pool) await pool.end();
@@ -100,106 +103,91 @@ describe("pipeline: bait history comes from previous runs", { timeout: 60000 }, 
 
   async function insertRun(input: {
     baitBody?: string | null;
-    baitFamily?: string | null;
-    baitSeed?: string | null;
+    status?: string;
     minutesAgo: number;
   }): Promise<void> {
     await pool.query(
       `INSERT INTO carousel_runs
-         (account_id, account_role, archetype_title, bait_body, bait_family, bait_seed, legenda, status, created_at)
-       VALUES ($1, 'single_woman', 'Título base', $2, $3, $4, 'legenda', 'generated', NOW() - ($5 * INTERVAL '1 minute'))`,
+         (account_id, account_role, archetype_title, bait_body, legenda, status, created_at)
+       VALUES ($1, 'single_woman', 'Título base', $2, 'legenda', $3, NOW() - ($4 * INTERVAL '1 minute'))`,
       [
         accountId,
         input.baitBody ?? null,
-        input.baitFamily ?? null,
-        input.baitSeed ?? null,
+        input.status ?? "generated",
         input.minutesAgo,
       ]
     );
   }
 
-  it("carrega o histórico de baits do post anterior a partir de carousel_runs", async () => {
-    const seed = "essa cozinha ficou pronta em 1 fim de semana";
-    await insertRun({ baitFamily: "tempo", baitSeed: seed, minutesAgo: 10 });
-    await insertRun({ baitBody: "a regra do primeiro gole", minutesAgo: 5 });
+  it("loads bait history from carousel_runs.bait_body", async () => {
+    await insertRun({ baitBody: "a regra do primeiro gole", minutesAgo: 10 });
+    await insertRun({ baitBody: "o truque da toalha", minutesAgo: 5 });
+    await insertRun({ baitBody: "a regra do segundo café", status: "failed", minutesAgo: 4 });
+    await insertRun({ baitBody: null, minutesAgo: 3 });
 
     const usage = await loadBaitUsageForAccount(accountId, 7, pool);
     assert.deepEqual(
       (usage.baits || []).map((entry) => entry.bait),
-      [
-        "intriga:tempo",
-        `intriga:${intrigaSeedKey("tempo", seed)}`,
-        "a regra do primeiro gole",
-      ]
+      ["a regra do primeiro gole", "o truque da toalha"]
     );
   });
 
-  it("post N+1 não repete a família de intriga usada no post N", async () => {
-    const selection = await selectCarouselForAccount(accountId, {
-      pool,
-      randomCount: 3,
-    });
-
-    assert.equal(selection.baitTrigger, null);
-    assert.equal(selection.lastBaitFamily, "tempo");
-    assert.ok(selection.baitFamily);
-    assert.notEqual(selection.baitFamily, "tempo");
-    assert.ok(selection.baitSeed);
-    assert.ok(library[selection.baitFamily!]!.includes(selection.baitSeed!));
-  });
-
-  it("post N+1 não repete o gatilho de mistério usado no post N", async () => {
-    await replaceBaitsForScope(
-      "shared",
-      [{ body: "a regra do primeiro gole" }, { body: "a regra do segundo café" }],
-      pool
-    );
-    await insertRun({
-      baitBody: "a regra do primeiro gole",
-      minutesAgo: 1,
-    });
+  it("post N+1 does not repeat recent baits when using a bait trigger", async () => {
+    await insertRun({ baitBody: "a regra do primeiro gole", minutesAgo: 1 });
 
     const originalRandom = Math.random;
-    Math.random = () => 0.1; // força o ramo de mistério (0.1 < 0.5)
+    Math.random = () => 0.1; // força o ramo de escolha de bait (0.1 < 0.5)
     try {
       const selection = await selectCarouselForAccount(accountId, {
         pool,
         randomCount: 3,
       });
 
-      assert.equal(selection.baitFamily, null);
-      assert.equal(selection.baitTrigger, "a regra do segundo café");
+      assert.ok(selection.baitTrigger);
+      assert.notEqual(selection.baitTrigger, "a regra do primeiro gole");
+      assert.ok(
+        ["a regra do segundo café", "o truque da toalha"].includes(selection.baitTrigger!)
+      );
     } finally {
       Math.random = originalRandom;
     }
   });
 
-  it("persiste a família de intriga no run para o post seguinte", async () => {
+  it("post without bait trigger keeps baitTrigger null", async () => {
+    await insertRun({ baitBody: "a regra do primeiro gole", minutesAgo: 1 });
+
+    const originalRandom = Math.random;
+    Math.random = () => 0.9; // 0.9 >= 0.5 -> sem bait
+    try {
+      const selection = await selectCarouselForAccount(accountId, {
+        pool,
+        randomCount: 3,
+      });
+
+      assert.equal(selection.baitTrigger, null);
+    } finally {
+      Math.random = originalRandom;
+    }
+  });
+
+  it("persists bait_body in the run and exposes it to history", async () => {
     const run = await createCarouselRun(
       {
         account_id: accountId,
         account_role: "single_woman",
         archetype_title: "Título base",
-        bait_family: "contradicao",
-        bait_seed: "isso aqui era um depósito até março",
+        bait_body: "o truque da toalha",
         legenda: "legenda",
         status: "generated",
       },
       pool
     );
 
-    assert.equal(run.bait_family, "contradicao");
-    assert.equal(run.bait_seed, "isso aqui era um depósito até março");
+    assert.equal(run.bait_body, "o truque da toalha");
+    assert.ok(!("bait_family" in run));
+    assert.ok(!("bait_seed" in run));
+
     const usage = await loadBaitUsageForAccount(accountId, 7, pool);
-    assert.ok(
-      (usage.baits || []).some((entry) => entry.bait === "intriga:contradicao")
-    );
-    assert.ok(
-      (usage.baits || []).some(
-        (entry) =>
-          entry.bait ===
-          `intriga:${intrigaSeedKey("contradicao", "isso aqui era um depósito até março")}`
-      )
-    );
+    assert.ok((usage.baits || []).some((entry) => entry.bait === "o truque da toalha"));
   });
 });

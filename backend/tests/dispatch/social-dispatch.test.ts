@@ -49,7 +49,7 @@ describe("Task 5: Dispatch Service Integration with Social Publisher", { timeout
   beforeEach(async () => {
     setSocialPublisherProvider(null);
     await pool.query(
-      "TRUNCATE TABLE tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {

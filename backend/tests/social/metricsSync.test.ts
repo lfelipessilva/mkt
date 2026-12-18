@@ -28,7 +28,7 @@ describe("Task 6: Daily Metrics Sync Worker (syncTikTokMetricsDailyJob)", { time
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     await pool.query(

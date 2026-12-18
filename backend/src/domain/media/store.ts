@@ -8,7 +8,7 @@ import {
   getSiloConfig,
   listSiloObjectEntries,
 } from "../../shared/storage/silo.js";
-import type { ContentScope } from "../archetypes/schemas.js";
+import type { ContentScope } from "../content/items/schemas.js";
 import type { AccountRole } from "../accounts/schemas.js";
 import {
   MEDIA_SCOPES,
