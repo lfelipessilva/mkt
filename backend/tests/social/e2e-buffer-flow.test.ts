@@ -82,7 +82,7 @@ describe("Task 8: Full End-to-End Verification of Buffer TikTok Publishing", { t
   beforeEach(async () => {
     resetMockSilo();
     await pool.query(
-      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE tiktok_sync_runs, tiktok_posts, dispatch_events, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {
@@ -267,11 +267,11 @@ describe("Task 8: Full End-to-End Verification of Buffer TikTok Publishing", { t
     assert.equal(metricsResult.postsChecked, 1);
     assert.equal(metricsResult.postsUpdated, 1);
 
-    // Verify metrics snapshot recorded
+    // Verify tiktok_posts metrics updated
     const metricsRows = await pool.query(
-      `SELECT tm.* FROM tiktok_metrics tm
-       JOIN tiktok_posts tp ON tp.id = tm.tiktok_post_id
-       WHERE tp.run_id = $1`,
+      `SELECT views, likes, comments, shares
+       FROM tiktok_posts
+       WHERE run_id = $1`,
       [runId]
     );
     assert.equal(metricsRows.rowCount, 1);

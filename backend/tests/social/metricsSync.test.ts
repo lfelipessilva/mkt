@@ -28,7 +28,7 @@ describe("Task 6: Daily Metrics Sync Worker (syncTikTokMetricsDailyJob)", { time
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE tiktok_sync_runs, tiktok_metrics, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE tiktok_sync_runs, tiktok_posts, dispatch_events, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     await pool.query(
@@ -83,7 +83,7 @@ describe("Task 6: Daily Metrics Sync Worker (syncTikTokMetricsDailyJob)", { time
     return { runId, postId: postRes.rows[0].id };
   }
 
-  it("iterates published posts < 30 days old with external_post_id, updates metrics and inserts into tiktok_metrics", async () => {
+  it("iterates published posts < 30 days old with external_post_id and updates tiktok_posts metrics", async () => {
     const publishedRecent = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000); // 5 days old
     const { postId } = await createPublishedPost({
       externalPostId: "ext_buf_recent",
@@ -131,14 +131,6 @@ describe("Task 6: Daily Metrics Sync Worker (syncTikTokMetricsDailyJob)", { time
     assert.equal(Number(postCheck.rows[0].likes), 320);
     assert.equal(Number(postCheck.rows[0].comments), 45);
     assert.equal(Number(postCheck.rows[0].shares), 12);
-
-    // Verify tiktok_metrics record inserted
-    const metricsCheck = await pool.query(
-      "SELECT tiktok_post_id, views, likes, comments, shares FROM tiktok_metrics WHERE tiktok_post_id = $1",
-      [postId]
-    );
-    assert.equal(metricsCheck.rows.length, 1);
-    assert.equal(Number(metricsCheck.rows[0].views), 1500);
 
     // Verify tiktok_sync_runs recorded
     const syncRunCheck = await pool.query(

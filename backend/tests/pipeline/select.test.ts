@@ -12,8 +12,7 @@ import pg from "pg";
 import { closePool } from "../../src/shared/db/client.js";
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import { upsertMediaAsset } from "../../src/domain/media/store.js";
 
 describe("pipeline: selection with role scopes & media_assets DB", { timeout: 60000 }, () => {
@@ -334,20 +333,23 @@ describe("pipeline: selection with role scopes & media_assets DB", { timeout: 60
       );
 
       // Seed shared and role archetypes
-      await replaceArchetypesForScope(
+      await replaceContentItemsForScope(
         "shared",
-        [{ title: "Shared Title 1", sort_order: 1, active: true }],
+        "archetype",
+        [{ text: "Shared Title 1", sort_order: 1, active: true }],
         pool
       );
-      await replaceArchetypesForScope(
+      await replaceContentItemsForScope(
         "single_woman",
-        [{ title: "Role Title 1", sort_order: 1, active: true }],
+        "archetype",
+        [{ text: "Role Title 1", sort_order: 1, active: true }],
         pool
       );
 
-      await replaceBaitsForScope(
+      await replaceContentItemsForScope(
         "shared",
-        [{ body: "Shared Bait 1", sort_order: 1, active: true }],
+        "bait",
+        [{ text: "Shared Bait 1", sort_order: 1, active: true }],
         pool
       );
 

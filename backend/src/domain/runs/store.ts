@@ -34,13 +34,10 @@ function mapCarouselRunRow(row: any): CarouselRun {
   return {
     id: row.id,
     job_id: row.job_id ?? null,
-    auto_post_slot_id: row.auto_post_slot_id ?? null,
     account_id: row.account_id,
     account_role: row.account_role,
     archetype_title: row.archetype_title,
     bait_body: row.bait_body ?? null,
-    bait_family: row.bait_family ?? null,
-    bait_seed: row.bait_seed ?? null,
     tema: row.tema ?? null,
     legenda: row.legenda,
     status: row.status,
@@ -87,10 +84,10 @@ export async function createCarouselRun(
   const result = await p.query(
     `INSERT INTO carousel_runs (
       ${input.id ? "id, " : ""}job_id, account_id, account_role, archetype_title,
-      bait_body, bait_family, bait_seed, tema, legenda, status, output_dir, error_message, generated_at
+      bait_body, tema, legenda, status, output_dir, error_message, generated_at
     )
-    VALUES (${input.id ? "$14, " : ""}$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-    RETURNING id, job_id, account_id, account_role, archetype_title, bait_body, bait_family, bait_seed, tema,
+    VALUES (${input.id ? "$12, " : ""}$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    RETURNING id, job_id, account_id, account_role, archetype_title, bait_body, tema,
               legenda, status, output_dir, error_message, generated_at, created_at, updated_at`,
     [
       input.job_id ?? null,
@@ -98,8 +95,6 @@ export async function createCarouselRun(
       input.account_role,
       input.archetype_title,
       input.bait_body ?? null,
-      input.bait_family ?? null,
-      input.bait_seed ?? null,
       input.tema ?? null,
       input.legenda,
       status,
@@ -134,10 +129,9 @@ export async function getCarouselRun(
 ): Promise<CarouselRun | null> {
   const p = poolInstance || getPool();
   const result = await p.query(
-    `SELECT carousel_runs.id, carousel_runs.job_id, carousel_runs.auto_post_slot_id,
+    `SELECT carousel_runs.id, carousel_runs.job_id,
             carousel_runs.account_id, carousel_runs.account_role,
             carousel_runs.archetype_title, carousel_runs.bait_body,
-            carousel_runs.bait_family, carousel_runs.bait_seed,
             carousel_runs.tema, carousel_runs.legenda, carousel_runs.status,
             carousel_runs.output_dir, carousel_runs.error_message,
             carousel_runs.generated_at, carousel_runs.created_at,
@@ -211,8 +205,6 @@ export async function updateCarouselRun(
     "account_role",
     "archetype_title",
     "bait_body",
-    "bait_family",
-    "bait_seed",
     "tema",
     "legenda",
     "status",
@@ -234,7 +226,7 @@ export async function updateCarouselRun(
     UPDATE carousel_runs
     SET ${setClauses.join(", ")}
     WHERE id = $1
-    RETURNING id, job_id, account_id, account_role, archetype_title, bait_body, bait_family, bait_seed, tema,
+    RETURNING id, job_id, account_id, account_role, archetype_title, bait_body, tema,
               legenda, status, output_dir, error_message, generated_at, created_at, updated_at
   `;
 
@@ -272,10 +264,9 @@ export async function listCarouselRuns(
   const offsetClause = filters.offset ? `OFFSET ${Number(filters.offset)}` : "";
 
   const query = `
-    SELECT carousel_runs.id, carousel_runs.job_id, carousel_runs.auto_post_slot_id,
+    SELECT carousel_runs.id, carousel_runs.job_id,
            carousel_runs.account_id, carousel_runs.account_role,
            carousel_runs.archetype_title, carousel_runs.bait_body,
-           carousel_runs.bait_family, carousel_runs.bait_seed,
            carousel_runs.tema, carousel_runs.legenda, carousel_runs.status,
            carousel_runs.output_dir, carousel_runs.error_message,
            carousel_runs.generated_at, carousel_runs.created_at,

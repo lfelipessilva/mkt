@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { NavTab } from "./types";
+import type { ContentScope, NavTab } from "./types";
 import { AccountProvider, useAccount } from "./context";
 import { LoginGate } from "./components/LoginGate";
 import { Sidebar } from "./components/Sidebar";
@@ -11,6 +11,7 @@ import {
   buildTabUrl,
   parseDeepLinkParams,
   resolveLocation,
+  workspaceUrl,
   type ResolvedLocation,
 } from "./navigation";
 
@@ -25,11 +26,10 @@ const GalleryPage = lazy(() =>
 const AccountsPage = lazy(() =>
   import("./tabs/settings/AccountsPage").then((m) => ({ default: m.AccountsPage }))
 );
-const TextsPage = lazy(() =>
-  import("./tabs/settings/TextsPage").then((m) => ({ default: m.TextsPage }))
-);
-const MediaPage = lazy(() =>
-  import("./tabs/settings/MediaPage").then((m) => ({ default: m.MediaPage }))
+const ContentWorkspacePage = lazy(() =>
+  import("./tabs/ContentWorkspacePage").then((m) => ({
+    default: m.ContentWorkspacePage,
+  }))
 );
 const RoutinePage = lazy(() =>
   import("./tabs/RoutinePage").then((m) => ({ default: m.RoutinePage }))
@@ -39,8 +39,8 @@ const TAB_TITLES: Record<NavTab, string> = {
   desempenho: "Desempenho de Carrosséis",
   galeria: "Galeria de Carrosséis",
   contas: "Configuração de Contas",
-  textos: "Biblioteca de Textos",
-  midias: "Biblioteca de Mídias",
+  tipos: "Conteúdo dos Tipos",
+  compartilhado: "Compartilhado & Listo",
   rotina: "Rotina de Postagem",
 };
 
@@ -57,6 +57,9 @@ function ShellContent(): React.JSX.Element {
       : { tab: DEFAULT_TAB, runId: undefined, url: buildTabUrl(DEFAULT_TAB) };
 
   const [currentTab, setCurrentTab] = useState<NavTab>(initialLocation.tab);
+  const [workspaceScope, setWorkspaceScope] = useState<ContentScope>(
+    initialLocation.workspaceScope ?? "shared"
+  );
   const [focusedRunId, setFocusedRunId] = useState<string | undefined>(
     initialLocation.runId
   );
@@ -67,16 +70,24 @@ function ShellContent(): React.JSX.Element {
   const applyLocation = useCallback((location: ResolvedLocation) => {
     setCurrentTab(location.tab);
     setFocusedRunId(location.runId);
+    if (location.workspaceScope) {
+      setWorkspaceScope(location.workspaceScope);
+    }
   }, []);
 
   // Normalize the initial URL (e.g. `/` -> `/desempenho`, legacy
-  // `/?tab=galeria&run=<id>` -> `/galeria?run=<id>`) and follow history.
+  // `/?tab=galeria&run=<id>` -> `/galeria?run=<id>`, and legacy texts/media
+  // routes -> `/compartilhado`) and follow history.
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     const initial = resolveLocation(window.location.pathname, window.location.search);
     if (currentUrl() !== initial.url) {
-      window.history.replaceState({ tab: initial.tab }, "", initial.url);
+      window.history.replaceState(
+        { tab: initial.tab, workspaceScope: initial.workspaceScope },
+        "",
+        initial.url
+      );
     }
 
     const handlePopState = () => {
@@ -91,15 +102,41 @@ function ShellContent(): React.JSX.Element {
     };
   }, [applyLocation]);
 
-  const navigateToTab = useCallback((tab: NavTab) => {
+  const navigateToWorkspace = useCallback((scope: ContentScope) => {
+    const tab: NavTab = scope === "shared" ? "compartilhado" : "tipos";
     setCurrentTab(tab);
+    setWorkspaceScope(scope);
     setFocusedRunId(undefined);
 
     if (typeof window === "undefined") return;
-    const url = buildTabUrl(tab);
+    const url = workspaceUrl(scope);
     if (currentUrl() === url) return;
-    window.history.pushState({ tab }, "", url);
+    window.history.pushState({ tab, workspaceScope: scope }, "", url);
   }, []);
+
+  const navigateToTab = useCallback(
+    (tab: NavTab) => {
+      if (tab === "compartilhado") {
+        navigateToWorkspace("shared");
+        return;
+      }
+      if (tab === "tipos") {
+        navigateToWorkspace(
+          workspaceScope !== "shared" ? workspaceScope : "single_man"
+        );
+        return;
+      }
+
+      setCurrentTab(tab);
+      setFocusedRunId(undefined);
+
+      if (typeof window === "undefined") return;
+      const url = buildTabUrl(tab);
+      if (currentUrl() === url) return;
+      window.history.pushState({ tab }, "", url);
+    },
+    [navigateToWorkspace, workspaceScope]
+  );
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -108,14 +145,19 @@ function ShellContent(): React.JSX.Element {
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
-  }, [currentTab]);
+  }, [currentTab, workspaceScope]);
 
   const isPinned = selectedAccountId !== "all";
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-slate-50">
       <div className="hidden lg:block">
-        <Sidebar currentTab={currentTab} onSelectTab={navigateToTab} />
+        <Sidebar
+          currentTab={currentTab}
+          workspaceScope={workspaceScope}
+          onSelectTab={navigateToTab}
+          onSelectWorkspace={navigateToWorkspace}
+        />
       </div>
 
       {mobileNavOpen && (
@@ -128,7 +170,9 @@ function ShellContent(): React.JSX.Element {
           <div className="absolute inset-y-0 left-0 shadow-2xl">
             <Sidebar
               currentTab={currentTab}
+              workspaceScope={workspaceScope}
               onSelectTab={navigateToTab}
+              onSelectWorkspace={navigateToWorkspace}
               onNavigate={() => setMobileNavOpen(false)}
               onClose={() => setMobileNavOpen(false)}
             />
@@ -190,10 +234,11 @@ function ShellContent(): React.JSX.Element {
               <GalleryPage focusedRunId={focusedRunId} />
             ) : currentTab === "contas" ? (
               <AccountsPage />
-            ) : currentTab === "textos" ? (
-              <TextsPage />
-            ) : currentTab === "midias" ? (
-              <MediaPage />
+            ) : currentTab === "tipos" || currentTab === "compartilhado" ? (
+              <ContentWorkspacePage
+                scope={workspaceScope}
+                onSelectScope={navigateToWorkspace}
+              />
             ) : currentTab === "rotina" ? (
               <RoutinePage />
             ) : (

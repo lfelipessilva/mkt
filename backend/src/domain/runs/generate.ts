@@ -17,7 +17,6 @@ import {
   safeResolveMediaPath,
 } from "../media/paths.js";
 import {
-  recordMediaUsage,
   upsertMediaAsset,
   deactivateMediaAssetByStoragePath,
 } from "../media/store.js";
@@ -157,9 +156,6 @@ export async function generateOneCarousel(
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
-      baitFamily: selection.baitFamily,
-      baitSeed: selection.baitSeed,
-      lastBaitFamily: selection.lastBaitFamily,
       slides: selection.slides,
     });
   }
@@ -293,8 +289,6 @@ export async function generateOneCarousel(
       account_role: selection.role,
       archetype_title: selection.arquetipoTitulo,
       bait_body: selection.baitTrigger,
-      bait_family: selection.baitFamily,
-      bait_seed: selection.baitSeed,
       tema: copy.tema_escolhido,
       legenda: copy.legenda_tiktok,
       status: "generated",
@@ -312,8 +306,6 @@ export async function generateOneCarousel(
     media_id: string | null;
   }> = [];
 
-  const usedMediaIds: string[] = [];
-
   for (let i = 0; i < selection.slides.length; i++) {
     const slide = selection.slides[i];
     const mediaId = await resolveSlideMediaId(
@@ -321,9 +313,6 @@ export async function generateOneCarousel(
       options.mediaRoot,
       p
     );
-    if (mediaId) {
-      usedMediaIds.push(mediaId);
-    }
     const slideStoragePath = path.posix.join(portableOutDir, `slide_${slide.numero}.jpg`);
     slideInputs.push({
       run_id: run.id,
@@ -335,16 +324,6 @@ export async function generateOneCarousel(
 
   // Create CarouselSlide rows in database
   const createdSlides = await createCarouselSlides(slideInputs, p);
-
-  // Record media usage in Postgres
-  if (usedMediaIds.length > 0) {
-    await recordMediaUsage(
-      run.id,
-      usedMediaIds,
-      p,
-      new Date(options.now ?? Date.now())
-    );
-  }
 
   run.slides = createdSlides;
   return run;

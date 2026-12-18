@@ -95,7 +95,9 @@ export async function pollPendingPostsJob(
   try {
     const pendingPostsRes = await p.query(
       `SELECT tp.id, tp.run_id, tp.external_post_id, tp.publish_status, tp.notified_at,
-              cr.legenda, cr.auto_post_slot_id, cr.account_id, cr.archetype_title,
+              cr.legenda,
+              EXISTS (SELECT 1 FROM routine_slots rs WHERE rs.run_id = cr.id) AS from_auto_schedule,
+              cr.account_id, cr.archetype_title,
               acc.zernio_api_key
        FROM tiktok_posts tp
        JOIN carousel_runs cr ON cr.id = tp.run_id
@@ -136,7 +138,7 @@ export async function pollPendingPostsJob(
         if (statusRes.status !== row.publish_status) {
           if (statusRes.status === "published") {
             const publishedAt = statusRes.publishedAt ? new Date(statusRes.publishedAt) : new Date();
-            const shouldNotify = Boolean(row.auto_post_slot_id && !row.notified_at);
+            const shouldNotify = Boolean(row.from_auto_schedule && !row.notified_at);
 
             await p.query(
               `UPDATE tiktok_posts
@@ -172,7 +174,7 @@ export async function pollPendingPostsJob(
               });
             }
           } else if (statusRes.status === "failed") {
-            const shouldNotify = Boolean(row.auto_post_slot_id && !row.notified_at);
+            const shouldNotify = Boolean(row.from_auto_schedule && !row.notified_at);
             const errorMessage = statusRes.errorMessage || "Publish failed according to provider status";
 
             await p.query(

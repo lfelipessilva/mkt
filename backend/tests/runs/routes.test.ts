@@ -11,8 +11,7 @@ import { closePool } from "../../src/shared/db/client.js";
 import { buildApp } from "../../src/app.js";
 import type { FastifyInstance } from "fastify";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import { upsertMediaAsset } from "../../src/domain/media/store.js";
 import { generateBatch } from "../../src/domain/runs/generate.js";
 
@@ -128,7 +127,7 @@ describe("Task 12: Generation jobs API (carousels routes)", { timeout: 60000 }, 
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     if (tmpOutputDir && fs.existsSync(tmpOutputDir)) {
@@ -166,26 +165,30 @@ describe("Task 12: Generation jobs API (carousels routes)", { timeout: 60000 }, 
     );
 
     // Seed content for single_woman
-    await replaceArchetypesForScope(
+    await replaceContentItemsForScope(
       "single_woman",
-      [{ title: "Guarda-Roupa Inteligente", sort_order: 1 }],
+      "archetype",
+      [{ text: "Guarda-Roupa Inteligente", sort_order: 1 }],
       pool
     );
-    await replaceBaitsForScope(
+    await replaceContentItemsForScope(
       "single_woman",
-      [{ body: "Você comete esse erro clássico?", sort_order: 1 }],
+      "bait",
+      [{ text: "Você comete esse erro clássico?", sort_order: 1 }],
       pool
     );
 
     // Seed content for single_man
-    await replaceArchetypesForScope(
+    await replaceContentItemsForScope(
       "single_man",
-      [{ title: "Estilo Masculino Essencial", sort_order: 1 }],
+      "archetype",
+      [{ text: "Estilo Masculino Essencial", sort_order: 1 }],
       pool
     );
-    await replaceBaitsForScope(
+    await replaceContentItemsForScope(
       "single_man",
-      [{ body: "Como combinar cores sem erro", sort_order: 1 }],
+      "bait",
+      [{ text: "Como combinar cores sem erro", sort_order: 1 }],
       pool
     );
 

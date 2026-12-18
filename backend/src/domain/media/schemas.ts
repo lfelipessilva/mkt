@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ContentScopeSchema, type ContentScope } from "../archetypes/schemas.js";
+import { ContentScopeSchema, type ContentScope } from "../content/items/schemas.js";
 import { MEDIA_CATEGORIES, type MediaCategory } from "./paths.js";
 
 export const MediaCategorySchema = z.enum(MEDIA_CATEGORIES);

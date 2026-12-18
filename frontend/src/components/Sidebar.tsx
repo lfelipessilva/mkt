@@ -1,8 +1,13 @@
 import React from "react";
-import type { NavTab } from "../types";
+import {
+  ACCOUNT_ROLES,
+  ROLE_LABELS,
+  type ContentScope,
+  type NavTab,
+} from "../types";
 import { useAccount } from "../context";
 import { useAuth } from "./LoginGate";
-import { TAB_PATHS } from "../navigation";
+import { TAB_PATHS, workspaceUrl } from "../navigation";
 import { preloadTab } from "../tabLoaders";
 import {
   TrendingUp,
@@ -17,21 +22,27 @@ import {
 } from "lucide-react";
 import { cn } from "../ui";
 
-interface SidebarProps {
+export interface SidebarProps {
   currentTab: NavTab;
+  workspaceScope?: ContentScope;
   onSelectTab: (tab: NavTab) => void;
+  onSelectWorkspace: (scope: ContentScope) => void;
   onNavigate?: () => void;
   onClose?: () => void;
 }
 
+interface NavItem {
+  id: NavTab;
+  label: string;
+  sublabel?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  /** When present, the item navigates to a content workspace scope. */
+  scope?: ContentScope;
+}
+
 interface NavGroup {
   title: string;
-  items: {
-    id: NavTab;
-    label: string;
-    sublabel?: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[];
+  items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
@@ -43,11 +54,26 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: "Conteúdo",
+    items: [
+      {
+        id: "compartilhado",
+        label: "Compartilhado & Listo",
+        icon: FolderArchive,
+        scope: "shared",
+      },
+      ...ACCOUNT_ROLES.map((role) => ({
+        id: "tipos" as NavTab,
+        label: ROLE_LABELS[role],
+        icon: FileText,
+        scope: role,
+      })),
+    ],
+  },
+  {
     title: "Configuração",
     items: [
       { id: "contas", label: "Contas", icon: Users },
-      { id: "textos", label: "Textos", sublabel: "shared | role", icon: FileText },
-      { id: "midias", label: "Mídias", sublabel: "shared | role", icon: FolderArchive },
       { id: "rotina", label: "Rotina", icon: SlidersHorizontal },
     ],
   },
@@ -55,7 +81,9 @@ const NAV_GROUPS: NavGroup[] = [
 
 export function Sidebar({
   currentTab,
+  workspaceScope,
   onSelectTab,
+  onSelectWorkspace,
   onNavigate,
   onClose,
 }: SidebarProps): React.JSX.Element {
@@ -63,8 +91,21 @@ export function Sidebar({
     useAccount();
   const { logout } = useAuth();
 
-  const handleSelect = (tab: NavTab) => {
-    onSelectTab(tab);
+  const isItemActive = (item: NavItem): boolean => {
+    if (!item.scope) return currentTab === item.id;
+    if (item.scope === "shared") return currentTab === "compartilhado";
+    return currentTab === "tipos" && workspaceScope === item.scope;
+  };
+
+  const itemHref = (item: NavItem): string =>
+    item.scope ? workspaceUrl(item.scope) : TAB_PATHS[item.id];
+
+  const handleSelect = (item: NavItem) => {
+    if (item.scope) {
+      onSelectWorkspace(item.scope);
+    } else {
+      onSelectTab(item.id);
+    }
     onNavigate?.();
   };
 
@@ -135,12 +176,13 @@ export function Sidebar({
             </h3>
             <ul className="space-y-0.5">
               {group.items.map((item) => {
-                const isActive = currentTab === item.id;
+                const isActive = isItemActive(item);
                 const Icon = item.icon;
+                const key = `${item.id}-${item.scope ?? "tab"}`;
                 return (
-                  <li key={item.id}>
+                  <li key={key}>
                     <a
-                      href={TAB_PATHS[item.id]}
+                      href={itemHref(item)}
                       className={cn(
                         "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
                         isActive
@@ -160,7 +202,7 @@ export function Sidebar({
                           return;
                         }
                         event.preventDefault();
-                        handleSelect(item.id);
+                        handleSelect(item);
                       }}
                       onMouseEnter={() => preloadTab(item.id)}
                       onFocus={() => preloadTab(item.id)}

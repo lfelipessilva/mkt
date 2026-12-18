@@ -33,7 +33,7 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE TABLE auto_post_slots, tiktok_posts, dispatch_events, media_usage, carousel_slides, carousel_runs, generation_jobs, media_assets, baits, archetypes, accounts CASCADE;"
+      "TRUNCATE TABLE routine_slots, tiktok_posts, dispatch_events, carousel_slides, carousel_runs, generation_jobs, media_assets, content_items, accounts CASCADE;"
     );
 
     await pool.query(
@@ -58,10 +58,10 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
     status?: string;
   } = {}) {
     const res = await pool.query(
-      `INSERT INTO auto_post_slots (
-        slot_date, window_id, account_id, channel, scheduled_at, window_end, status
+      `INSERT INTO routine_slots (
+        slot_date, window_id, account_id, scheduled_at, window_end, status
       ) VALUES (
-        CURRENT_DATE, 'morning', $1, 'zernio', NOW(), NOW() + INTERVAL '2 hours', $2
+        CURRENT_DATE, 'morning', $1, NOW(), NOW() + INTERVAL '2 hours', $2
       ) RETURNING id`,
       [options.accountId || "acc_polling_test", options.status || "done"]
     );
@@ -80,13 +80,20 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
     const runRes = await pool.query(
       `INSERT INTO carousel_runs (
         account_id, account_role, archetype_title, bait_body, tema,
-        legenda, status, output_dir, generated_at, auto_post_slot_id
+        legenda, status, output_dir, generated_at
       ) VALUES ($1, 'single_woman', 'Archetype Title', 'Bait body', 'Tema teste Polling',
-        'Legenda teste', 'generated', '/tmp/dummy', NOW(), $2)
+        'Legenda teste', 'generated', '/tmp/dummy', NOW())
       RETURNING id`,
-      ["acc_polling_test", options.autoPostSlotId ?? null]
+      ["acc_polling_test"]
     );
     const runId = options.runId || runRes.rows[0].id;
+
+    if (options.autoPostSlotId) {
+      await pool.query(
+        "UPDATE routine_slots SET run_id = $1 WHERE id = $2",
+        [runId, options.autoPostSlotId]
+      );
+    }
 
     const postRes = await pool.query(
       `INSERT INTO tiktok_posts (
@@ -365,7 +372,7 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
       assert.ok(postCheck.rows[0].notified_at, "notified_at should be populated");
     });
 
-    it("stays silent and leaves notified_at null for manual post (no auto_post_slot_id)", async () => {
+    it("stays silent and leaves notified_at null for manual post (no routine slot linked)", async () => {
       const { runId } = await createTestRunAndPost({
         publishStatus: "queued",
         externalPostId: "ext_post_manual_ok",

@@ -27,26 +27,19 @@ describe("pipeline: gemini & prompts", () => {
     assert.equal(SYSTEM_INSTRUCTION, match[1]);
   });
 
-  it("SYSTEM_INSTRUCTION cobre números, dicas, capa e as 8 famílias de intriga", () => {
+  it("SYSTEM_INSTRUCTION restaura o bait simples de comentário", () => {
     assert.match(SYSTEM_INSTRUCTION, /REGRA DE NÚMEROS/);
     assert.match(SYSTEM_INSTRUCTION, /economizei R\$ 430 usando o app/);
     assert.match(SYSTEM_INSTRUCTION, /PERMITIDO E DESEJADO/);
     assert.match(SYSTEM_INSTRUCTION, /O QUE FAZ UM ITEM BOM/);
     assert.match(SYSTEM_INSTRUCTION, /abrir uma lacuna que a pessoa quer fechar/);
-    for (const family of [
-      "tempo",
-      "contradicao",
-      "quem_mora",
-      "inversao",
-      "perda",
-      "valor",
-      "quantidade",
-      "proibicao",
-    ]) {
-      assert.match(SYSTEM_INSTRUCTION, new RegExp(`\\b${family} —`));
-    }
+    assert.match(SYSTEM_INSTRUCTION, /4\. BAIT DE COMENTÁRIO \(1 SLIDE ALEATÓRIO\):/);
+    assert.match(SYSTEM_INSTRUCTION, /TEMA DO BAIT/);
     assert.match(SYSTEM_INSTRUCTION, /deixa os perecíveis na porta da geladeira/);
     assert.match(SYSTEM_INSTRUCTION, /organize a despensa/);
+    assert.doesNotMatch(SYSTEM_INSTRUCTION, /FAMÍLIA DE INTRIGA/);
+    assert.doesNotMatch(SYSTEM_INSTRUCTION, /família/i);
+    assert.doesNotMatch(SYSTEM_INSTRUCTION, /intriga/i);
   });
 
   it("cleanVisualTopic formats filenames properly", () => {
@@ -84,21 +77,19 @@ describe("pipeline: gemini & prompts", () => {
     assert.ok(prompt.includes("SEM BAIT NESTE POST"));
   });
 
-  it("buildUserPrompt pede bait de intriga ancorado no tema_visual e evita a família anterior", () => {
+  it("buildUserPrompt uses only the simple bait trigger line", () => {
     const prompt = buildUserPrompt({
       persona: "Mulher sozinha",
       arquetipoTitulo: "Como arrumar a cozinha",
-      baitFamily: "tempo",
-      baitSeed: "essa cozinha ficou pronta em 1 fim de semana",
-      lastBaitFamily: "contradicao",
+      baitTrigger: "o truque da toalha",
       slides: [{ filename: "cozinha_organizada_01.jpg" }],
     });
 
-    assert.ok(prompt.includes("FAMÍLIA DE INTRIGA DESTE POST: tempo"));
-    assert.ok(prompt.includes('NÃO use a família "contradicao" do post anterior'));
-    assert.ok(prompt.includes('SEMENTE DE REFERÊNCIA: "essa cozinha ficou pronta em 1 fim de semana"'));
-    assert.ok(prompt.includes("Parta desta linha e ajuste ao cômodo/cena da foto"));
+    assert.ok(prompt.includes("BAIT PARA INSERIR EM UM DOS SLIDES ALEATÓRIOS"));
+    assert.ok(prompt.includes("o truque da toalha"));
     assert.ok(prompt.includes('tema_visual="cozinha organizada"'));
+    assert.ok(!prompt.includes("FAMÍLIA"));
+    assert.ok(!prompt.toLowerCase().includes("intriga"));
   });
 
   it("toGeminiSchema converts json schema definition to Gemini schema", () => {

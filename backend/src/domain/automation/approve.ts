@@ -1,16 +1,18 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { AppError } from "../../shared/errors.js";
+import { getAccount } from "../accounts/store.js";
 import { getCarouselRun } from "../runs/store.js";
 import type { CarouselRun } from "../runs/schemas.js";
 import { dispatchCarouselRun } from "../dispatch/service.js";
+import { resolvePlannedChannel } from "./planner.js";
 import type { DispatchResult } from "../dispatch/schemas.js";
 import {
   getSlotById,
   getSlotByRunId,
   updateSlot,
   handleSlotRetry,
-  type AutoPostSlot,
+  type RoutineSlot,
 } from "./slots.js";
 import {
   notifyAutomation,
@@ -39,11 +41,11 @@ export interface ApproveBufferRunResult {
 
 async function waitForRunningSlot(
   slotId: string,
-  initialSlot: AutoPostSlot,
+  initialSlot: RoutineSlot,
   pool: Pool,
   maxWaitMs = 1500,
   intervalMs = 50
-): Promise<AutoPostSlot> {
+): Promise<RoutineSlot> {
   let currentSlot = initialSlot;
   const maxAttempts = Math.ceil(maxWaitMs / intervalMs);
   for (let i = 0; i < maxAttempts; i++) {
@@ -152,7 +154,7 @@ export async function approveBufferRun(
 
   // 7. Concurrency claim: atomic update (sets started_at = now so failStaleRunningSlots won't fail it mid-dispatch)
   const claimRes = await pool.query(
-    `UPDATE auto_post_slots
+    `UPDATE routine_slots
      SET status = 'running',
          started_at = $1,
          approved_at = $1,
@@ -188,7 +190,9 @@ export async function approveBufferRun(
     );
   }
 
-  // 7. Dispatch to Buffer
+  // 7. Dispatch using the channel derived from the account
+  const account = await getAccount(slot.account_id, pool);
+  const channel = resolvePlannedChannel(account ?? {});
   const dispatchFn: DispatchCarouselFn =
     options.dispatchFn ||
     (async (opts) =>
@@ -202,7 +206,7 @@ export async function approveBufferRun(
   try {
     const result = await dispatchFn({
       runId,
-      channel: "zernio",
+      channel,
       triggeredBy: "approval",
       pool,
     });

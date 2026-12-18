@@ -4,8 +4,8 @@ export const TAB_LOADERS: Record<NavTab, () => Promise<unknown>> = {
   desempenho: () => import("./tabs/PerformancePage"),
   galeria: () => import("./tabs/GalleryPage"),
   contas: () => import("./tabs/settings/AccountsPage"),
-  textos: () => import("./tabs/settings/TextsPage"),
-  midias: () => import("./tabs/settings/MediaPage"),
+  tipos: () => import("./tabs/ContentWorkspacePage"),
+  compartilhado: () => import("./tabs/ContentWorkspacePage"),
   rotina: () => import("./tabs/RoutinePage"),
 };
 

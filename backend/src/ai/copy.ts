@@ -38,9 +38,6 @@ export interface GenerateCarouselCopyOptions extends AITextOptions {
   persona?: string;
   arquetipoTitulo: string;
   baitTrigger?: string | null;
-  baitFamily?: string | null;
-  baitSeed?: string | null;
-  lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
 }
 
@@ -53,9 +50,6 @@ export function buildCopyRequest(
       persona: options.persona ?? "",
       arquetipoTitulo: options.arquetipoTitulo,
       baitTrigger: options.baitTrigger,
-      baitFamily: options.baitFamily,
-      baitSeed: options.baitSeed,
-      lastBaitFamily: options.lastBaitFamily,
       slides: options.slides.map((slide) => ({
         filename: slide.filename,
         isListo: slide.isListo,
