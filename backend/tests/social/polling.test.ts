@@ -5,6 +5,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { closePool } from "../../src/shared/db/client.js";
 import { pollPendingPostsJob } from "../../src/domain/social/polling.js";
+import { setSocialPublisherFactory } from "../../src/domain/social/factory.js";
 import type { SocialPublisherProvider, PublishPostRequest, PublishPostResponse, PostMetrics, SocialAccount } from "../../src/domain/social/types.js";
 
 const { Pool } = pg;
@@ -456,5 +457,135 @@ describe("Task 6: Polling Worker (pollPendingPostsJob)", { timeout: 60000 }, () 
         "notified_at should not be overwritten"
       );
     });
+  });
+
+  it("polls post statuses concurrently with a bounded limit", async () => {
+    await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_parallel_1",
+    });
+    await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_parallel_2",
+    });
+
+    let active = 0;
+    let maxActive = 0;
+    const mockProvider: SocialPublisherProvider = {
+      providerName: "zernio",
+      async listConnectedAccounts(): Promise<SocialAccount[]> { return []; },
+      async publishPost(_req: PublishPostRequest): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostStatus(externalPostId: string): Promise<PublishPostResponse> {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active--;
+        return {
+          externalPostId,
+          status: "published",
+          publishedAt: new Date().toISOString(),
+          rawResponse: { id: externalPostId, status: "sent" },
+        };
+      },
+      async getPostMetrics(_id: string): Promise<PostMetrics | null> { return null; },
+    };
+
+    const res = await pollPendingPostsJob(pool, mockProvider);
+    assert.equal(res.checkedCount, 2);
+    assert.equal(res.updatedCount, 2);
+    assert.ok(maxActive > 1, `expected concurrent status polls, got maxActive=${maxActive}`);
+    assert.ok(maxActive <= 4, `expected at most 4 concurrent status polls, got maxActive=${maxActive}`);
+  });
+
+  it("collects status errors in row order even when concurrent polls finish out of order", async () => {
+    const first = await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_error_order_1",
+    });
+    const second = await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_error_order_2",
+    });
+    const third = await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_error_order_3",
+    });
+
+    const delaysByExternalId: Record<string, number> = {
+      ext_poll_error_order_1: 30,
+      ext_poll_error_order_2: 15,
+      ext_poll_error_order_3: 1,
+    };
+
+    const mockProvider: SocialPublisherProvider = {
+      providerName: "zernio",
+      async listConnectedAccounts(): Promise<SocialAccount[]> { return []; },
+      async publishPost(_req: PublishPostRequest): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostStatus(externalPostId: string): Promise<PublishPostResponse> {
+        await new Promise((resolve) => setTimeout(resolve, delaysByExternalId[externalPostId] ?? 0));
+        throw new Error(`status failed for ${externalPostId}`);
+      },
+      async getPostMetrics(_id: string): Promise<PostMetrics | null> { return null; },
+    };
+
+    const res = await pollPendingPostsJob(pool, mockProvider);
+    assert.equal(res.checkedCount, 3);
+    assert.equal(res.updatedCount, 0);
+    assert.deepEqual(res.errors, [
+      { runId: first.runId, error: "status failed for ext_poll_error_order_1" },
+      { runId: second.runId, error: "status failed for ext_poll_error_order_2" },
+      { runId: third.runId, error: "status failed for ext_poll_error_order_3" },
+    ]);
+  });
+
+  it("reuses one provider per account api key across posts in the same poll", async () => {
+    await pool.query(
+      "UPDATE accounts SET zernio_api_key = $1 WHERE id = $2",
+      ["memo-key-1", "acc_polling_test"]
+    );
+    await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_memo_1",
+    });
+    await createTestRunAndPost({
+      publishStatus: "queued",
+      externalPostId: "ext_poll_memo_2",
+    });
+
+    const factoryCalls: Array<{ name?: string; apiKey?: string }> = [];
+    const factoryProvider: SocialPublisherProvider = {
+      providerName: "zernio",
+      async listConnectedAccounts(): Promise<SocialAccount[]> { return []; },
+      async publishPost(_req: PublishPostRequest): Promise<PublishPostResponse> {
+        throw new Error("not called");
+      },
+      async getPostStatus(externalPostId: string): Promise<PublishPostResponse> {
+        return {
+          externalPostId,
+          status: "published",
+          publishedAt: new Date().toISOString(),
+          rawResponse: { id: externalPostId },
+        };
+      },
+      async getPostMetrics(_id: string): Promise<PostMetrics | null> { return null; },
+    };
+
+    setSocialPublisherFactory((name, options) => {
+      factoryCalls.push({ name, apiKey: options?.apiKey });
+      return factoryProvider;
+    });
+
+    try {
+      const res = await pollPendingPostsJob(pool, undefined);
+      assert.equal(res.checkedCount, 2);
+      assert.equal(res.updatedCount, 2);
+      assert.deepEqual(factoryCalls, [{ name: "zernio", apiKey: "memo-key-1" }]);
+    } finally {
+      setSocialPublisherFactory(null);
+    }
   });
 });

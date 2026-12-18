@@ -1,9 +1,10 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
+import { mapWithConcurrency } from "../../shared/concurrency.js";
 import { getSocialPublisherProvider } from "./factory.js";
 import { resolveCarouselSlidePublicUrls } from "./urls.js";
 import { getCarouselRun } from "../runs/store.js";
-import type { SocialPublisherProvider } from "./types.js";
+import type { SocialPublisherProvider, PublishPostResponse } from "./types.js";
 import {
   notifyAutomation,
   type AutomationNotifyEvent,
@@ -14,6 +15,8 @@ import {
 import type { NotifyAutomationFn } from "../automation/ticker.js";
 
 export type { NotifyAutomationFn };
+
+const EXTERNAL_API_CONCURRENCY = 4;
 
 export interface PollPendingPostsOptions {
   notifyFn?: NotifyAutomationFn;
@@ -41,7 +44,22 @@ export async function pollPendingPostsJob(
   options: PollPendingPostsOptions = {}
 ): Promise<PollPendingPostsResult> {
   const p = poolInstance || getPool();
-  const provider = providerInstance || getSocialPublisherProvider();
+
+  const providerByKey = new Map<string, SocialPublisherProvider>();
+  const resolvePostProvider = (apiKey?: string | null): SocialPublisherProvider => {
+    if (providerInstance) {
+      return providerInstance;
+    }
+    const key = apiKey?.trim() || "";
+    let provider = providerByKey.get(key);
+    if (!provider) {
+      provider = getSocialPublisherProvider("zernio", {
+        apiKey: key || undefined,
+      });
+      providerByKey.set(key, provider);
+    }
+    return provider;
+  };
 
   const notifyFn: NotifyAutomationFn =
     options.notifyFn ||
@@ -87,15 +105,33 @@ export async function pollPendingPostsJob(
          AND tp.created_at >= NOW() - INTERVAL '7 days'`
     );
 
-    for (const row of pendingPostsRes.rows) {
+    const statusResults = await mapWithConcurrency(
+      pendingPostsRes.rows,
+      EXTERNAL_API_CONCURRENCY,
+      async (row): Promise<
+        { ok: true; statusRes: PublishPostResponse } | { ok: false; error: unknown }
+      > => {
+        try {
+          const postProvider = resolvePostProvider(row.zernio_api_key);
+          const statusRes = await postProvider.getPostStatus(row.external_post_id);
+          return { ok: true, statusRes };
+        } catch (error) {
+          return { ok: false, error };
+        }
+      }
+    );
+
+    for (let index = 0; index < pendingPostsRes.rows.length; index++) {
+      const row = pendingPostsRes.rows[index];
+      const statusResult = statusResults[index];
       checkedCount++;
+      if (!statusResult.ok) {
+        const err: any = statusResult.error;
+        errors.push({ runId: row.run_id, error: err?.message || String(err) });
+        continue;
+      }
       try {
-        const postProvider =
-          providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: row.zernio_api_key?.trim() || undefined,
-          });
-        const statusRes = await postProvider.getPostStatus(row.external_post_id);
+        const statusRes = statusResult.statusRes;
 
         if (statusRes.status !== row.publish_status) {
           if (statusRes.status === "published") {
@@ -224,11 +260,7 @@ export async function pollPendingPostsJob(
 
         const imageUrls = await resolveCarouselSlidePublicUrls(fullRun);
 
-        const postProvider =
-          providerInstance ||
-          getSocialPublisherProvider("zernio", {
-            apiKey: row.zernio_api_key?.trim() || undefined,
-          });
+        const postProvider = resolvePostProvider(row.zernio_api_key);
 
         const publishRes = await postProvider.publishPost({
           internalPostId: row.run_id,

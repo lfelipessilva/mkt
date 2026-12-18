@@ -10,7 +10,7 @@ import {
   Users,
   FileText,
   FolderArchive,
-  Cpu,
+  SlidersHorizontal,
   LogOut,
   Layers,
   X,
@@ -48,12 +48,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "contas", label: "Contas", icon: Users },
       { id: "textos", label: "Textos", sublabel: "shared | role", icon: FileText },
       { id: "midias", label: "Mídias", sublabel: "shared | role", icon: FolderArchive },
-      {
-        id: "integracoes",
-        label: "Integrações",
-        sublabel: "auto-dispatch, TikTok, TG",
-        icon: Cpu,
-      },
+      { id: "rotina", label: "Rotina", icon: SlidersHorizontal },
     ],
   },
 ];

@@ -31,8 +31,8 @@ const TextsPage = lazy(() =>
 const MediaPage = lazy(() =>
   import("./tabs/settings/MediaPage").then((m) => ({ default: m.MediaPage }))
 );
-const IntegrationsPage = lazy(() =>
-  import("./tabs/IntegrationsPage").then((m) => ({ default: m.IntegrationsPage }))
+const RoutinePage = lazy(() =>
+  import("./tabs/RoutinePage").then((m) => ({ default: m.RoutinePage }))
 );
 
 const TAB_TITLES: Record<NavTab, string> = {
@@ -41,7 +41,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   contas: "Configuração de Contas",
   textos: "Biblioteca de Textos",
   midias: "Biblioteca de Mídias",
-  integracoes: "Integrações & Despacho",
+  rotina: "Rotina de Postagem",
 };
 
 const APP_TITLE = "Listo Ops Studio";
@@ -194,8 +194,8 @@ function ShellContent(): React.JSX.Element {
               <TextsPage />
             ) : currentTab === "midias" ? (
               <MediaPage />
-            ) : currentTab === "integracoes" ? (
-              <IntegrationsPage />
+            ) : currentTab === "rotina" ? (
+              <RoutinePage />
             ) : (
               <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
                 <span className="w-fit rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">

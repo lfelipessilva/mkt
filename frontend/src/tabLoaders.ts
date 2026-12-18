@@ -6,7 +6,7 @@ export const TAB_LOADERS: Record<NavTab, () => Promise<unknown>> = {
   contas: () => import("./tabs/settings/AccountsPage"),
   textos: () => import("./tabs/settings/TextsPage"),
   midias: () => import("./tabs/settings/MediaPage"),
-  integracoes: () => import("./tabs/IntegrationsPage"),
+  rotina: () => import("./tabs/RoutinePage"),
 };
 
 export function preloadTab(tab: NavTab): void {

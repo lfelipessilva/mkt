@@ -6,7 +6,7 @@ export const NAV_TABS: readonly NavTab[] = [
   "contas",
   "textos",
   "midias",
-  "integracoes",
+  "rotina",
 ];
 
 /** Canonical URL path for each tab. */
@@ -16,8 +16,11 @@ export const TAB_PATHS: Record<NavTab, string> = {
   contas: "/contas",
   textos: "/textos",
   midias: "/midias",
-  integracoes: "/integracoes",
+  rotina: "/rotina",
 };
+
+const LEGACY_INTEGRACOES_PATH = "/integracoes";
+const LEGACY_INTEGRACOES_TAB = "integracoes";
 
 export const DEFAULT_TAB: NavTab = "desempenho";
 
@@ -54,7 +57,9 @@ export function parseDeepLinkParams(search: string): { tab?: NavTab; runId?: str
 
   const result: { tab?: NavTab; runId?: string } = {};
 
-  if (rawTab && (NAV_TABS as readonly string[]).includes(rawTab)) {
+  if (rawTab === LEGACY_INTEGRACOES_TAB) {
+    result.tab = "rotina";
+  } else if (rawTab && (NAV_TABS as readonly string[]).includes(rawTab)) {
     result.tab = rawTab as NavTab;
   }
   if (rawRun && rawRun.trim().length > 0) {
@@ -78,7 +83,11 @@ export interface ResolvedLocation {
  */
 export function resolveLocation(pathname: string, search: string): ResolvedLocation {
   const query = parseDeepLinkParams(search);
-  const tab = parsePathTab(pathname) ?? query.tab ?? DEFAULT_TAB;
+  const pathTab =
+    normalizePathname(pathname) === LEGACY_INTEGRACOES_PATH
+      ? "rotina"
+      : parsePathTab(pathname);
+  const tab = pathTab ?? query.tab ?? DEFAULT_TAB;
   const runId = tab === "galeria" ? query.runId : undefined;
 
   return { tab, runId, url: buildTabUrl(tab, runId) };
