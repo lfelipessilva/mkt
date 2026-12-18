@@ -1,5 +1,9 @@
 import path from "node:path";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { resolveProviderOrder } from "../ai/order.js";
+import { createDeepSeekAdapter } from "../ai/providers/deepseek.js";
+import { createGeminiAdapter } from "../ai/providers/gemini.js";
+import { runWithFallback } from "../ai/router.js";
+import type { AIAdapter } from "../ai/types.js";
 
 const MAX_SLUG_LENGTH = 64;
 
@@ -16,6 +20,7 @@ export interface GenerateImageNameOptions {
   apiKey?: string;
   model?: string;
   modelClient?: ImageNameModel;
+  adapters?: AIAdapter[];
 }
 
 export interface GeneratedImageName {
@@ -80,76 +85,89 @@ Contexto: escopo=${scope}; categoria=${category}. ${subjectHint}
 Não use extensão, pontuação, números, emojis, aspas ou explicações.`;
 }
 
+function createDefaultVisionAdapters(
+  env: Record<string, string | undefined>,
+  apiKey?: string,
+  model?: string
+): AIAdapter[] {
+  return resolveProviderOrder(env)
+    .filter(
+      (provider) =>
+        provider !== "deepseek" || Boolean(env.DEEPSEEK_VISION_MODEL?.trim())
+    )
+    .map((provider) => {
+      if (provider === "deepseek") {
+        return createDeepSeekAdapter({
+          apiKey: env.DEEPSEEK_API_KEY ?? "",
+          model: env.DEEPSEEK_MODEL || "deepseek-chat",
+          visionModel: env.DEEPSEEK_VISION_MODEL ?? "",
+          baseURL: env.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
+        });
+      }
+
+      return createGeminiAdapter({
+        apiKey: apiKey !== undefined ? apiKey : env.GEMINI_API_KEY ?? "",
+        model: model || env.GEMINI_MODEL || "gemini-2.5-flash",
+        visionModel: model || env.GEMINI_VISION_MODEL,
+      });
+    });
+}
+
 /**
- * Asks Gemini Vision for a descriptive filename slug. Never throws: on any
- * failure it returns a safe slug derived from the original filename so the
- * upload can continue.
+ * Asks the configured vision provider for a descriptive filename slug, with
+ * fallback across providers. Never throws: on any failure it returns a safe
+ * slug derived from the original filename so the upload can continue.
  */
 export async function generateImageName(
   options: GenerateImageNameOptions
 ): Promise<GeneratedImageName> {
   const fallback = fallbackImageSlug(options.originalFilename);
-  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
+  const mimeType =
+    options.mimeType === "image/jpg" ? "image/jpeg" : options.mimeType;
 
-  if (!apiKey && !options.modelClient) {
+  let adapters: AIAdapter[];
+  if (options.modelClient) {
+    adapters = [
+      createGeminiAdapter({
+        apiKey: options.apiKey,
+        model: options.model,
+        modelClient: options.modelClient,
+      }),
+    ];
+  } else if (options.adapters) {
+    adapters = options.adapters;
+  } else {
+    adapters = createDefaultVisionAdapters(
+      process.env,
+      options.apiKey,
+      options.model
+    );
+  }
+
+  try {
+    const result = await runWithFallback({
+      capability: "vision",
+      adapters,
+      invoke: (adapter) =>
+        adapter.describeImage({
+          image: { buffer: options.buffer, mimeType },
+          prompt: buildImageNamePrompt(options.scope, options.category),
+          validate: (raw) => {
+            const slug = toImageSlug(raw);
+            if (!slug) {
+              throw new Error("IA retornou um nome vazio");
+            }
+            return slug;
+          },
+        }),
+    });
+
+    return { slug: result.value, usedAI: true };
+  } catch (err) {
     return {
       slug: fallback,
       usedAI: false,
-      error: "GEMINI_API_KEY ausente",
+      error: err instanceof Error ? err.message : String(err),
     };
   }
-
-  const model =
-    options.modelClient ??
-    new GoogleGenerativeAI(apiKey).getGenerativeModel({
-      model:
-        options.model ??
-        process.env.GEMINI_VISION_MODEL ??
-        process.env.GEMINI_MODEL ??
-        "gemini-2.5-flash",
-    });
-
-  const mimeType =
-    options.mimeType === "image/jpg" ? "image/jpeg" : options.mimeType;
-  const maxAttempts = 3;
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      const result = await model.generateContent([
-        {
-          inlineData: {
-            data: options.buffer.toString("base64"),
-            mimeType,
-          },
-        },
-        { text: buildImageNamePrompt(options.scope, options.category) },
-      ]);
-
-      const slug = toImageSlug(result.response.text());
-      if (!slug) {
-        throw new Error("IA retornou um nome vazio");
-      }
-
-      return { slug, usedAI: true };
-    } catch (err) {
-      lastError = err;
-      const status = (err as { status?: number })?.status;
-      const retriable = status === 429 || status === 500 || status === 503;
-      if (retriable && attempt < maxAttempts - 1) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, 2000 * (attempt + 1))
-        );
-        continue;
-      }
-      break;
-    }
-  }
-
-  return {
-    slug: fallback,
-    usedAI: false,
-    error:
-      lastError instanceof Error ? lastError.message : String(lastError),
-  };
 }
