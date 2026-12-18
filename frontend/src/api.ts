@@ -3,11 +3,11 @@ import type {
   CreateAccountInput,
   UpdateAccountInput,
   SyncAccountsResult,
-  Archetype,
-  ArchetypeInputItem,
-  Bait,
-  BaitInputItem,
+  ContentItem,
+  ContentItemInput,
+  ContentKind,
   ContentScope,
+  ContentWorkspaceResponse,
   MediaScope,
   MediaAsset,
   MediaCategory,
@@ -182,50 +182,46 @@ export async function getTikTokConnectUrl(
   return apiFetch<{ authUrl: string }>(`/social/connect/tiktok${query}`);
 }
 
-export async function getArchetypes(
-  scope?: ContentScope
-): Promise<Archetype[]> {
-  const query = scope ? `?scope=${encodeURIComponent(scope)}` : "";
-  return apiFetch<Archetype[]>(`/archetypes${query}`);
+export async function getContentItems(
+  scope?: ContentScope,
+  kind?: ContentKind
+): Promise<ContentItem[]> {
+  const params = new URLSearchParams();
+  if (scope) params.set("scope", scope);
+  if (kind) params.set("kind", kind);
+
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return apiFetch<ContentItem[]>(`/content/items${query}`);
 }
 
-export async function putArchetypes(
+export async function putContentItems(
   scope: ContentScope,
-  items: ArchetypeInputItem[]
-): Promise<Archetype[]> {
-  return apiFetch<Archetype[]>("/archetypes", {
+  kind: ContentKind,
+  items: ContentItemInput[]
+): Promise<ContentItem[]> {
+  return apiFetch<ContentItem[]>("/content/items", {
     method: "PUT",
-    body: JSON.stringify({ scope, items }),
+    body: JSON.stringify({ scope, kind, items }),
   });
 }
 
-export async function deleteArchetype(
+export async function deleteContentItem(
   id: string
 ): Promise<{ success: boolean }> {
-  return apiFetch<{ success: boolean }>(`/archetypes/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
+  return apiFetch<{ success: boolean }>(
+    `/content/items/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    }
+  );
 }
 
-export async function getBaits(scope?: ContentScope): Promise<Bait[]> {
-  const query = scope ? `?scope=${encodeURIComponent(scope)}` : "";
-  return apiFetch<Bait[]>(`/baits${query}`);
-}
-
-export async function putBaits(
-  scope: ContentScope,
-  items: BaitInputItem[]
-): Promise<Bait[]> {
-  return apiFetch<Bait[]>("/baits", {
-    method: "PUT",
-    body: JSON.stringify({ scope, items }),
-  });
-}
-
-export async function deleteBait(id: string): Promise<{ success: boolean }> {
-  return apiFetch<{ success: boolean }>(`/baits/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
+export async function getContentWorkspace(
+  scope: ContentScope
+): Promise<ContentWorkspaceResponse> {
+  return apiFetch<ContentWorkspaceResponse>(
+    `/content/workspaces/${encodeURIComponent(scope)}`
+  );
 }
 
 export interface GetMediaOptions {

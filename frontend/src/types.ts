@@ -133,16 +133,6 @@ export const MEDIA_SCOPES = [
 
 export type MediaScope = (typeof MEDIA_SCOPES)[number];
 
-export function resolveDefaultScope(
-  selectedAccountId: string,
-  selectedAccount: Account | null
-): ContentScope {
-  if (selectedAccountId !== "all" && selectedAccount?.role) {
-    return selectedAccount.role;
-  }
-  return "shared";
-}
-
 export const SCOPE_LABELS: Record<ContentScope, string> = {
   shared: "Compartilhado (Geral)",
   single_man: "Homem Solteiro",
@@ -160,40 +150,58 @@ export const MEDIA_SCOPE_LABELS: Record<MediaScope, string> = {
   listo: "Listo Brand",
 };
 
-export interface Archetype {
+export const CONTENT_KINDS = ["archetype", "bait"] as const;
+
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+
+export interface ContentItem {
   id: string;
   scope: ContentScope;
-  title: string;
+  kind: ContentKind;
+  text: string;
   sort_order: number;
   active: boolean;
   created_at?: string;
   updated_at?: string;
 }
 
-export interface ArchetypeInputItem {
+export interface ContentItemInput {
   id?: string;
-  title: string;
+  text: string;
   sort_order?: number;
   active?: boolean;
 }
 
-export interface Bait {
-  id: string;
+export interface ContentItemStats {
+  uses: number;
+  last_used_at: string | null;
+  published_count: number;
+  avg_views: number | null;
+}
+
+export interface WorkspaceContentItem extends ContentItem {
+  origin: ContentScope;
+  stats: ContentItemStats;
+}
+
+export interface WorkspaceMediaAsset extends MediaAsset {
+  origin: MediaScope;
+  stats: {
+    uses: number;
+    last_used_at: string | null;
+  };
+}
+
+export interface ContentWorkspaceResponse {
   scope: ContentScope;
-  body: string;
-  family?: string | null;
-  sort_order: number;
-  active: boolean;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface BaitInputItem {
-  id?: string;
-  body: string;
-  family?: string | null;
-  sort_order?: number;
-  active?: boolean;
+  accounts: Array<Pick<Account, "id" | "display_name" | "enabled" | "persona">>;
+  archetypes: WorkspaceContentItem[];
+  baits: WorkspaceContentItem[];
+  media: {
+    cover: WorkspaceMediaAsset[];
+    random: WorkspaceMediaAsset[];
+    listo: WorkspaceMediaAsset[];
+  };
 }
 
 export const MEDIA_CATEGORIES = ["cover", "random", "listo"] as const;
@@ -437,8 +445,8 @@ export type NavTab =
   | "desempenho"
   | "galeria"
   | "contas"
-  | "textos"
-  | "midias"
+  | "tipos"
+  | "compartilhado"
   | "rotina";
 
 export interface AccountContextValue {
