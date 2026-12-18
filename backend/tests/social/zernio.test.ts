@@ -14,6 +14,26 @@ function client(partial: Partial<ZernioSdk>): ZernioSdk {
   return partial as ZernioSdk;
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function stubFetch(handler: (request: Request) => Response | Promise<Response>) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    return handler(request);
+  }) as typeof fetch;
+  return {
+    restore() {
+      globalThis.fetch = originalFetch;
+    },
+  };
+}
+
 describe("ZernioPublisherAdapter", () => {
   it("uses apiKey provided to constructor over env", async () => {
     const adapter = new ZernioPublisherAdapter(undefined, "zk_custom_test_key");
@@ -319,7 +339,7 @@ describe("ZernioPublisherAdapter", () => {
     resetZernioCaches();
   });
 
-  it("caches the profile id per api key across adapters", async () => {
+  it("keeps injected client profile ids isolated per adapter instance", async () => {
     resetZernioCaches();
     let callsA = 0;
     let callsB = 0;
@@ -339,7 +359,7 @@ describe("ZernioPublisherAdapter", () => {
           },
         },
       }),
-      "zk_key_a"
+      "zk_shared_key"
     );
     const adapterB = new ZernioPublisherAdapter(
       client({
@@ -357,7 +377,7 @@ describe("ZernioPublisherAdapter", () => {
           },
         },
       }),
-      "zk_key_b"
+      "zk_shared_key"
     );
 
     assert.equal(await adapterA.getTikTokConnectUrl(), "https://auth.example/a");
@@ -369,7 +389,156 @@ describe("ZernioPublisherAdapter", () => {
     resetZernioCaches();
   });
 
+  it("caches the module-scoped profile id per api key across adapters", async () => {
+    resetZernioCaches();
+    let callsA = 0;
+    let callsB = 0;
+    const fetchStub = stubFetch((request) => {
+      const url = new URL(request.url);
+      const authorization = request.headers.get("authorization");
+      if (url.pathname === "/api/v1/profiles") {
+        if (authorization === "Bearer zk_module_key_a") {
+          callsA += 1;
+          return jsonResponse({ profiles: [{ _id: "profile-a" }] });
+        }
+        if (authorization === "Bearer zk_module_key_b") {
+          callsB += 1;
+          return jsonResponse({ profiles: [{ _id: "profile-b" }] });
+        }
+        throw new Error(`unexpected authorization ${authorization}`);
+      }
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+    try {
+      const adapterA1 = new ZernioPublisherAdapter(undefined, "zk_module_key_a");
+      const adapterA2 = new ZernioPublisherAdapter(undefined, "zk_module_key_a");
+      const adapterB = new ZernioPublisherAdapter(undefined, "zk_module_key_b");
+
+      assert.equal(await adapterA1.resolveProfileId(), "profile-a");
+      assert.equal(await adapterA2.resolveProfileId(), "profile-a");
+      assert.equal(await adapterB.resolveProfileId(), "profile-b");
+      assert.equal(await adapterA1.resolveProfileId(), "profile-a");
+      assert.equal(callsA, 1);
+      assert.equal(callsB, 1);
+    } finally {
+      fetchStub.restore();
+      resetZernioCaches();
+    }
+  });
+
+  it("dedupes concurrent module-scoped profile lookups for the same api key", async () => {
+    resetZernioCaches();
+    let profileRequests = 0;
+    let resolveProfiles!: (response: Response) => void;
+    const profilesResponse = new Promise<Response>((resolve) => {
+      resolveProfiles = resolve;
+    });
+    let notifyProfilesRequested!: () => void;
+    const profilesRequested = new Promise<void>((resolve) => {
+      notifyProfilesRequested = resolve;
+    });
+    const fetchStub = stubFetch(async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/profiles") {
+        profileRequests += 1;
+        notifyProfilesRequested();
+        return profilesResponse;
+      }
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+    try {
+      const adapterA = new ZernioPublisherAdapter(undefined, "zk_module_key_dedupe");
+      const adapterB = new ZernioPublisherAdapter(undefined, "zk_module_key_dedupe");
+
+      const first = adapterA.resolveProfileId();
+      const second = adapterB.resolveProfileId();
+      await profilesRequested;
+      resolveProfiles(jsonResponse({ profiles: [{ _id: "profile-shared" }] }));
+
+      assert.deepEqual(await Promise.all([first, second]), ["profile-shared", "profile-shared"]);
+      assert.equal(profileRequests, 1);
+    } finally {
+      fetchStub.restore();
+      resetZernioCaches();
+    }
+  });
+
+  it("does not repopulate the module profile cache when reset during an in-flight lookup", async () => {
+    resetZernioCaches();
+    let profileRequests = 0;
+    let releaseFirst!: (response: Response) => void;
+    const firstResponse = new Promise<Response>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let notifyFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      notifyFirstStarted = resolve;
+    });
+    const fetchStub = stubFetch(async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/profiles") {
+        profileRequests += 1;
+        if (profileRequests === 1) {
+          notifyFirstStarted();
+          return firstResponse;
+        }
+        return jsonResponse({ profiles: [{ _id: "profile-fresh" }] });
+      }
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+    try {
+      const adapter = new ZernioPublisherAdapter(undefined, "zk_module_key_reset");
+
+      const staleLookup = adapter.resolveProfileId();
+      await firstStarted;
+      resetZernioCaches();
+      releaseFirst(jsonResponse({ profiles: [{ _id: "profile-stale" }] }));
+      assert.equal(await staleLookup, "profile-stale");
+
+      assert.equal(await adapter.resolveProfileId(), "profile-fresh");
+      assert.equal(await adapter.resolveProfileId(), "profile-fresh");
+      assert.equal(profileRequests, 2);
+    } finally {
+      fetchStub.restore();
+      resetZernioCaches();
+    }
+  });
+
+  it("trims ZERNIO_API_KEY from env for module-scoped sdk and profile cache", async () => {
+    resetZernioCaches();
+    const previousProfileId = process.env.ZERNIO_PROFILE_ID;
+    const previousApiKey = process.env.ZERNIO_API_KEY;
+    delete process.env.ZERNIO_PROFILE_ID;
+    process.env.ZERNIO_API_KEY = "  zk_trimmed_env_key  ";
+    let profileRequests = 0;
+    const fetchStub = stubFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/profiles") {
+        assert.equal(request.headers.get("authorization"), "Bearer zk_trimmed_env_key");
+        profileRequests += 1;
+        return jsonResponse({ profiles: [{ _id: "profile-env" }] });
+      }
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+    try {
+      const adapterA = new ZernioPublisherAdapter();
+      const adapterB = new ZernioPublisherAdapter();
+
+      assert.equal(await adapterA.resolveProfileId(), "profile-env");
+      assert.equal(await adapterB.resolveProfileId(), "profile-env");
+      assert.equal(profileRequests, 1);
+    } finally {
+      fetchStub.restore();
+      if (previousProfileId === undefined) delete process.env.ZERNIO_PROFILE_ID;
+      else process.env.ZERNIO_PROFILE_ID = previousProfileId;
+      if (previousApiKey === undefined) delete process.env.ZERNIO_API_KEY;
+      else process.env.ZERNIO_API_KEY = previousApiKey;
+      resetZernioCaches();
+    }
+  });
+
   it("ignores ZERNIO_PROFILE_ID with an explicit api key and uses it from env", async () => {
+    resetZernioCaches();
     const previousProfileId = process.env.ZERNIO_PROFILE_ID;
     const previousApiKey = process.env.ZERNIO_API_KEY;
     process.env.ZERNIO_PROFILE_ID = "env-profile";
@@ -443,13 +612,12 @@ describe("ZernioPublisherAdapter", () => {
       assert.equal(envListCalls, 0);
       assert.equal(envConnectProfileId, "env-profile");
       assert.equal(envAccountsProfileId, "env-profile");
-      assert.equal((envAdapter as any).resolvedApiKey(), "zk_env_key");
-      assert.equal((envAdapter as any).profileCacheKey(), "zk_env_key");
     } finally {
       if (previousProfileId === undefined) delete process.env.ZERNIO_PROFILE_ID;
       else process.env.ZERNIO_PROFILE_ID = previousProfileId;
       if (previousApiKey === undefined) delete process.env.ZERNIO_API_KEY;
       else process.env.ZERNIO_API_KEY = previousApiKey;
+      resetZernioCaches();
     }
   });
 
