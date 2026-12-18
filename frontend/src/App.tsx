@@ -1,14 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { NavTab } from "./types";
 import { AccountProvider, useAccount } from "./context";
 import { LoginGate } from "./components/LoginGate";
 import { Sidebar } from "./components/Sidebar";
-import { AccountsPage } from "./tabs/settings/AccountsPage";
-import { TextsPage } from "./tabs/settings/TextsPage";
-import { MediaPage } from "./tabs/settings/MediaPage";
-import { GalleryPage } from "./tabs/GalleryPage";
-import { PerformancePage } from "./tabs/PerformancePage";
-import { IntegrationsPage } from "./tabs/IntegrationsPage";
+import { TabSkeleton } from "./components/TabSkeleton";
 import { Menu, Users } from "lucide-react";
 import { cn } from "./ui";
 import {
@@ -20,6 +15,25 @@ import {
 } from "./navigation";
 
 export { parseDeepLinkParams };
+
+const PerformancePage = lazy(() =>
+  import("./tabs/PerformancePage").then((m) => ({ default: m.PerformancePage }))
+);
+const GalleryPage = lazy(() =>
+  import("./tabs/GalleryPage").then((m) => ({ default: m.GalleryPage }))
+);
+const AccountsPage = lazy(() =>
+  import("./tabs/settings/AccountsPage").then((m) => ({ default: m.AccountsPage }))
+);
+const TextsPage = lazy(() =>
+  import("./tabs/settings/TextsPage").then((m) => ({ default: m.TextsPage }))
+);
+const MediaPage = lazy(() =>
+  import("./tabs/settings/MediaPage").then((m) => ({ default: m.MediaPage }))
+);
+const IntegrationsPage = lazy(() =>
+  import("./tabs/IntegrationsPage").then((m) => ({ default: m.IntegrationsPage }))
+);
 
 const TAB_TITLES: Record<NavTab, string> = {
   desempenho: "Desempenho de Carrosséis",
@@ -169,38 +183,40 @@ function ShellContent(): React.JSX.Element {
           className="flex-1 overflow-y-auto p-4 sm:p-6"
           data-testid={`tab-content-${currentTab}`}
         >
-          {currentTab === "desempenho" ? (
-            <PerformancePage />
-          ) : currentTab === "galeria" ? (
-            <GalleryPage focusedRunId={focusedRunId} />
-          ) : currentTab === "contas" ? (
-            <AccountsPage />
-          ) : currentTab === "textos" ? (
-            <TextsPage />
-          ) : currentTab === "midias" ? (
-            <MediaPage />
-          ) : currentTab === "integracoes" ? (
-            <IntegrationsPage />
-          ) : (
-            <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-              <span className="w-fit rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
-                Scaffold / {currentTab}
-              </span>
-              <h3 className="text-lg font-semibold text-slate-900">
-                {TAB_TITLES[currentTab]}
-              </h3>
-              <p className="text-sm text-slate-500">
-                Visualização para a aba <strong>{currentTab}</strong> com contexto
-                ativo em{" "}
-                <strong>
-                  {selectedAccountId === "all"
-                    ? "Todas as contas"
-                    : `@${selectedAccount?.id ?? selectedAccountId}`}
-                </strong>
-                .
-              </p>
-            </div>
-          )}
+          <Suspense fallback={<TabSkeleton />}>
+            {currentTab === "desempenho" ? (
+              <PerformancePage />
+            ) : currentTab === "galeria" ? (
+              <GalleryPage focusedRunId={focusedRunId} />
+            ) : currentTab === "contas" ? (
+              <AccountsPage />
+            ) : currentTab === "textos" ? (
+              <TextsPage />
+            ) : currentTab === "midias" ? (
+              <MediaPage />
+            ) : currentTab === "integracoes" ? (
+              <IntegrationsPage />
+            ) : (
+              <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
+                <span className="w-fit rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
+                  Scaffold / {currentTab}
+                </span>
+                <h3 className="text-lg font-semibold text-slate-900">
+                  {TAB_TITLES[currentTab]}
+                </h3>
+                <p className="text-sm text-slate-500">
+                  Visualização para a aba <strong>{currentTab}</strong> com contexto
+                  ativo em{" "}
+                  <strong>
+                    {selectedAccountId === "all"
+                      ? "Todas as contas"
+                      : `@${selectedAccount?.id ?? selectedAccountId}`}
+                  </strong>
+                  .
+                </p>
+              </div>
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

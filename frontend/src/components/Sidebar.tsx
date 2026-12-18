@@ -3,6 +3,7 @@ import type { NavTab } from "../types";
 import { useAccount } from "../context";
 import { useAuth } from "./LoginGate";
 import { TAB_PATHS } from "../navigation";
+import { preloadTab } from "../tabLoaders";
 import {
   TrendingUp,
   Image as GalleryIcon,
@@ -166,6 +167,8 @@ export function Sidebar({
                         event.preventDefault();
                         handleSelect(item.id);
                       }}
+                      onMouseEnter={() => preloadTab(item.id)}
+                      onFocus={() => preloadTab(item.id)}
                       aria-current={isActive ? "page" : undefined}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
