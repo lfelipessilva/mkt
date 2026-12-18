@@ -41,6 +41,14 @@ export function AuthImage({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [shouldLoad, setShouldLoad] = useState<boolean>(priority);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
@@ -168,8 +176,6 @@ export function AuthImage({
   const handleImageError = (
     event: React.SyntheticEvent<HTMLImageElement, Event>
   ) => {
-    onError?.(event);
-
     if (sourceMode === "signed") {
       const requestId = requestIdRef.current;
       const cleanPath = normalizeMediaPath(targetPath);
@@ -179,7 +185,7 @@ export function AuthImage({
 
       fetchMediaBlob(cleanPath)
         .then((blobUrl) => {
-          if (requestIdRef.current !== requestId) {
+          if (!mountedRef.current || requestIdRef.current !== requestId) {
             URL.revokeObjectURL(blobUrl);
             return;
           }
@@ -192,14 +198,17 @@ export function AuthImage({
           setLoading(false);
         })
         .catch(() => {
-          if (requestIdRef.current === requestId) {
-            setError(true);
-            setLoading(false);
+          if (!mountedRef.current || requestIdRef.current !== requestId) {
+            return;
           }
+          onError?.(event);
+          setError(true);
+          setLoading(false);
         });
       return;
     }
 
+    onError?.(event);
     setError(true);
     setLoading(false);
   };
@@ -245,6 +254,8 @@ export function AuthImage({
     <img
       src={resolvedSrc}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       className={cn(
         "block transition-opacity duration-300",
         loaded ? "opacity-100" : "opacity-0",
