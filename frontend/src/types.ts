@@ -133,16 +133,6 @@ export const MEDIA_SCOPES = [
 
 export type MediaScope = (typeof MEDIA_SCOPES)[number];
 
-export function resolveDefaultScope(
-  selectedAccountId: string,
-  selectedAccount: Account | null
-): ContentScope {
-  if (selectedAccountId !== "all" && selectedAccount?.role) {
-    return selectedAccount.role;
-  }
-  return "shared";
-}
-
 export const SCOPE_LABELS: Record<ContentScope, string> = {
   shared: "Compartilhado (Geral)",
   single_man: "Homem Solteiro",
@@ -159,42 +149,6 @@ export const MEDIA_SCOPE_LABELS: Record<MediaScope, string> = {
   couple_women: "Casal Mulheres",
   listo: "Listo Brand",
 };
-
-export interface Archetype {
-  id: string;
-  scope: ContentScope;
-  title: string;
-  sort_order: number;
-  active: boolean;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface ArchetypeInputItem {
-  id?: string;
-  title: string;
-  sort_order?: number;
-  active?: boolean;
-}
-
-export interface Bait {
-  id: string;
-  scope: ContentScope;
-  body: string;
-  family?: string | null;
-  sort_order: number;
-  active: boolean;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface BaitInputItem {
-  id?: string;
-  body: string;
-  family?: string | null;
-  sort_order?: number;
-  active?: boolean;
-}
 
 export const CONTENT_KINDS = ["archetype", "bait"] as const;
 
@@ -491,8 +445,8 @@ export type NavTab =
   | "desempenho"
   | "galeria"
   | "contas"
-  | "textos"
-  | "midias"
+  | "tipos"
+  | "compartilhado"
   | "rotina";
 
 export interface AccountContextValue {

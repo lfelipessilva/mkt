@@ -13,8 +13,6 @@ export const queryKeys = {
     ["carousel-runs", accountId, status] as const,
   media: (scope: string, category: string) =>
     ["media", scope, category] as const,
-  archetypes: (scope: string) => ["archetypes", scope] as const,
-  baits: (scope: string) => ["baits", scope] as const,
   workspace: (scope: ContentScope) => ["content-workspace", scope] as const,
   contentItems: (scope: ContentScope, kind: ContentKind) =>
     ["content-items", scope, kind] as const,

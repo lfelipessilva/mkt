@@ -3,10 +3,6 @@ import type {
   CreateAccountInput,
   UpdateAccountInput,
   SyncAccountsResult,
-  Archetype,
-  ArchetypeInputItem,
-  Bait,
-  BaitInputItem,
   ContentItem,
   ContentItemInput,
   ContentKind,
@@ -184,52 +180,6 @@ export async function getTikTokConnectUrl(
     ? `?accountId=${encodeURIComponent(accountId)}`
     : "";
   return apiFetch<{ authUrl: string }>(`/social/connect/tiktok${query}`);
-}
-
-export async function getArchetypes(
-  scope?: ContentScope
-): Promise<Archetype[]> {
-  const query = scope ? `?scope=${encodeURIComponent(scope)}` : "";
-  return apiFetch<Archetype[]>(`/archetypes${query}`);
-}
-
-export async function putArchetypes(
-  scope: ContentScope,
-  items: ArchetypeInputItem[]
-): Promise<Archetype[]> {
-  return apiFetch<Archetype[]>("/archetypes", {
-    method: "PUT",
-    body: JSON.stringify({ scope, items }),
-  });
-}
-
-export async function deleteArchetype(
-  id: string
-): Promise<{ success: boolean }> {
-  return apiFetch<{ success: boolean }>(`/archetypes/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
-}
-
-export async function getBaits(scope?: ContentScope): Promise<Bait[]> {
-  const query = scope ? `?scope=${encodeURIComponent(scope)}` : "";
-  return apiFetch<Bait[]>(`/baits${query}`);
-}
-
-export async function putBaits(
-  scope: ContentScope,
-  items: BaitInputItem[]
-): Promise<Bait[]> {
-  return apiFetch<Bait[]>("/baits", {
-    method: "PUT",
-    body: JSON.stringify({ scope, items }),
-  });
-}
-
-export async function deleteBait(id: string): Promise<{ success: boolean }> {
-  return apiFetch<{ success: boolean }>(`/baits/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
 }
 
 export async function getContentItems(
