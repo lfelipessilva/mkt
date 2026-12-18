@@ -23,6 +23,7 @@ import type {
   TikTokSyncRun,
   AppSettings,
   AutomationSchedule,
+  PostWindow,
 } from "./types";
 
 export {
@@ -497,6 +498,26 @@ export async function updateSetting(
       body: JSON.stringify({ value }),
     }
   );
+}
+
+export interface RoutineSettings {
+  count_per_day: number;
+  windows: PostWindow[];
+  timezone: string;
+}
+
+export async function getRoutineSettings(): Promise<RoutineSettings> {
+  return apiFetch<RoutineSettings>("/settings/routine");
+}
+
+export async function saveRoutineSettings(input: {
+  count_per_day: number;
+  windows: PostWindow[];
+}): Promise<RoutineSettings> {
+  return apiFetch<RoutineSettings>("/settings/routine", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function testDispatch(): Promise<{ ok: boolean; message: string; runsDispatched?: number }> {
