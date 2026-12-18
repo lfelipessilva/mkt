@@ -293,6 +293,22 @@ export async function deleteMedia(
   });
 }
 
+export async function getSignedMediaUrls(
+  paths: string[]
+): Promise<Record<string, string>> {
+  if (paths.length === 0) {
+    return {};
+  }
+  const response = await apiFetch<{ urls: Record<string, string> }>(
+    "/media/sign",
+    {
+      method: "POST",
+      body: JSON.stringify({ paths }),
+    }
+  );
+  return response?.urls ?? {};
+}
+
 export function getMediaFileUrl(storagePath: string): string {
   return `/api/v1/media/file?path=${encodeURIComponent(storagePath)}`;
 }

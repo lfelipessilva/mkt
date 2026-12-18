@@ -1,13 +1,28 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { ImageOff } from "lucide-react";
 import { fetchMediaBlob } from "../api";
-import { cn, Spinner } from "../ui";
+import { getSignedMediaUrl } from "../signed-url-cache";
+import { cn } from "../ui";
 
-export interface AuthImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
+export interface AuthImageProps
+  extends React.ImgHTMLAttributes<HTMLImageElement> {
   storagePath?: string;
   src?: string;
   alt?: string;
   fallbackText?: string;
+  priority?: boolean;
+}
+
+function normalizeMediaPath(targetPath: string): string {
+  if (targetPath.includes("/api/v1/media/file?path=")) {
+    const parts = targetPath.split("/api/v1/media/file?path=");
+    try {
+      return decodeURIComponent(parts[1] || "");
+    } catch {
+      return parts[1] || "";
+    }
+  }
+  return targetPath;
 }
 
 export function AuthImage({
@@ -17,16 +32,75 @@ export function AuthImage({
   className,
   style,
   fallbackText,
+  priority = false,
+  onLoad,
+  onError,
   ...rest
 }: AuthImageProps): React.JSX.Element {
   const targetPath = storagePath || src || "";
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const [shouldLoad, setShouldLoad] = useState<boolean>(priority);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [sourceMode, setSourceMode] = useState<"direct" | "signed" | "blob">(
+    "signed"
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<boolean>(false);
+  const [loaded, setLoaded] = useState<boolean>(false);
 
+  // Lazy loading via IntersectionObserver when not priority.
   useEffect(() => {
-    let isCancelled = false;
-    let createdUrl: string | null = null;
+    if (priority) {
+      setShouldLoad(true);
+      return;
+    }
+    if (shouldLoad) {
+      return;
+    }
+    if (!targetPath || typeof IntersectionObserver === "undefined") {
+      setShouldLoad(true);
+      return;
+    }
+    const element = containerRef.current;
+    if (!element) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [priority, shouldLoad, targetPath]);
+
+  // Resolve the image source: signed Silo URL first, proxy blob fallback.
+  useEffect(() => {
+    if (!shouldLoad) {
+      return;
+    }
+
+    const requestId = ++requestIdRef.current;
+    let active = true;
+
+    const cleanupBlob = () => {
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+    };
+
+    setResolvedSrc(null);
+    setLoaded(false);
+    setError(false);
+    setLoading(true);
 
     if (!targetPath) {
       setLoading(false);
@@ -34,61 +108,114 @@ export function AuthImage({
       return;
     }
 
-    setLoading(true);
-    setError(false);
-
     if (targetPath.startsWith("data:") || targetPath.startsWith("blob:")) {
-      setBlobUrl(targetPath);
+      setSourceMode("direct");
+      setResolvedSrc(targetPath);
       setLoading(false);
-      return;
+      return () => {
+        active = false;
+      };
     }
 
-    let cleanPath = targetPath;
-    if (cleanPath.includes("/api/v1/media/file?path=")) {
-      const parts = cleanPath.split("/api/v1/media/file?path=");
-      cleanPath = decodeURIComponent(parts[1] || "");
-    }
+    const cleanPath = normalizeMediaPath(targetPath);
 
-    fetchMediaBlob(cleanPath)
-      .then((url) => {
-        if (isCancelled) {
-          URL.revokeObjectURL(url);
+    const loadFallback = async () => {
+      try {
+        const blobUrl = await fetchMediaBlob(cleanPath);
+        if (!active || requestIdRef.current !== requestId) {
+          URL.revokeObjectURL(blobUrl);
           return;
         }
-        createdUrl = url;
-        setBlobUrl(url);
+        cleanupBlob();
+        blobUrlRef.current = blobUrl;
+        setSourceMode("blob");
+        setResolvedSrc(blobUrl);
         setLoading(false);
-      })
-      .catch(() => {
-        if (!isCancelled) {
+      } catch {
+        if (active && requestIdRef.current === requestId) {
           setError(true);
           setLoading(false);
         }
-      });
-
-    return () => {
-      isCancelled = true;
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [targetPath]);
 
-  if (loading) {
+    void (async () => {
+      try {
+        const signedUrl = await getSignedMediaUrl(cleanPath);
+        if (!active || requestIdRef.current !== requestId) {
+          return;
+        }
+        if (!signedUrl) {
+          throw new Error("Missing signed URL");
+        }
+        setSourceMode("signed");
+        setResolvedSrc(signedUrl);
+        setLoading(false);
+      } catch {
+        if (!active || requestIdRef.current !== requestId) {
+          return;
+        }
+        await loadFallback();
+      }
+    })();
+
+    return () => {
+      active = false;
+      cleanupBlob();
+    };
+  }, [shouldLoad, targetPath]);
+
+  const handleImageError = (
+    event: React.SyntheticEvent<HTMLImageElement, Event>
+  ) => {
+    onError?.(event);
+
+    if (sourceMode === "signed") {
+      const requestId = requestIdRef.current;
+      const cleanPath = normalizeMediaPath(targetPath);
+      setLoading(true);
+      setError(false);
+      setResolvedSrc(null);
+
+      fetchMediaBlob(cleanPath)
+        .then((blobUrl) => {
+          if (requestIdRef.current !== requestId) {
+            URL.revokeObjectURL(blobUrl);
+            return;
+          }
+          if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+          }
+          blobUrlRef.current = blobUrl;
+          setSourceMode("blob");
+          setResolvedSrc(blobUrl);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (requestIdRef.current === requestId) {
+            setError(true);
+            setLoading(false);
+          }
+        });
+      return;
+    }
+
+    setError(true);
+    setLoading(false);
+  };
+
+  if (!shouldLoad) {
     return (
       <div
-        className={cn(
-          "flex h-full w-full items-center justify-center bg-slate-100 text-slate-400",
-          className
-        )}
+        ref={containerRef}
+        aria-hidden="true"
+        className={cn("animate-pulse bg-slate-200/70", className)}
         style={style}
-      >
-        <Spinner size="sm" />
-      </div>
+      />
     );
   }
 
-  if (error || !blobUrl) {
+  if (error) {
     return (
       <div
         className={cn(
@@ -103,12 +230,32 @@ export function AuthImage({
     );
   }
 
+  if (loading || !resolvedSrc) {
+    return (
+      <div
+        ref={containerRef}
+        aria-hidden="true"
+        className={cn("animate-pulse bg-slate-200/70", className)}
+        style={style}
+      />
+    );
+  }
+
   return (
     <img
-      src={blobUrl}
+      src={resolvedSrc}
       alt={alt}
-      className={cn("block", className)}
+      className={cn(
+        "block transition-opacity duration-300",
+        loaded ? "opacity-100" : "opacity-0",
+        className
+      )}
       style={style}
+      onLoad={(event) => {
+        setLoaded(true);
+        onLoad?.(event);
+      }}
+      onError={handleImageError}
       {...rest}
     />
   );
