@@ -25,8 +25,7 @@ import { selectCarouselForAccount } from "../../pipeline/select.js";
 import {
   generateCarouselCopy,
   type GeneratedCarouselCopy,
-  type AIProvider,
-} from "../../pipeline/gemini.js";
+} from "../../pipeline/copy.js";
 import { renderCarousel, type RenderSlideInput } from "../../pipeline/render.js";
 import type { CarouselRun, CarouselSlide, GenerationJobProgress } from "./schemas.js";
 import {
@@ -50,11 +49,9 @@ export interface GenerateOneCarouselOptions {
   mediaRoot?: string;
   outputDir?: string;
   mediaBytesLoader?: MediaBytesLoader;
-  aiProvider?: AIProvider;
-  deepseekApiKey?: string;
-  deepseekModel?: string;
-  geminiApiKey?: string;
-  geminiModel?: string;
+  opencodeApiKey?: string;
+  opencodeModel?: string;
+  opencodeBaseURL?: string;
   now?: number;
 }
 
@@ -160,15 +157,9 @@ export async function generateOneCarousel(
     copy = options.mockCopy;
   } else {
     copy = await generateCarouselCopy({
-      provider: options.aiProvider,
-      apiKey:
-        options.aiProvider === "gemini"
-          ? options.geminiApiKey
-          : (options.deepseekApiKey || options.geminiApiKey),
-      model:
-        options.aiProvider === "gemini"
-          ? options.geminiModel
-          : (options.deepseekModel || options.geminiModel),
+      apiKey: options.opencodeApiKey,
+      model: options.opencodeModel,
+      baseURL: options.opencodeBaseURL,
       persona: selection.persona,
       arquetipoTitulo: selection.arquetipoTitulo,
       baitTrigger: selection.baitTrigger,
@@ -373,11 +364,9 @@ export interface GenerateBatchOptions {
   mediaRoot?: string;
   outputDir?: string;
   mediaBytesLoader?: MediaBytesLoader;
-  aiProvider?: AIProvider;
-  deepseekApiKey?: string;
-  deepseekModel?: string;
-  geminiApiKey?: string;
-  geminiModel?: string;
+  opencodeApiKey?: string;
+  opencodeModel?: string;
+  opencodeBaseURL?: string;
   now?: number;
 }
 
@@ -434,11 +423,9 @@ export async function generateBatch(
         mediaRoot: options.mediaRoot,
         outputDir: options.outputDir,
         mediaBytesLoader: options.mediaBytesLoader,
-        aiProvider: options.aiProvider,
-        deepseekApiKey: options.deepseekApiKey,
-        deepseekModel: options.deepseekModel,
-        geminiApiKey: options.geminiApiKey,
-        geminiModel: options.geminiModel,
+        opencodeApiKey: options.opencodeApiKey,
+        opencodeModel: options.opencodeModel,
+        opencodeBaseURL: options.opencodeBaseURL,
         now: options.now,
       });
       runs.push(run);

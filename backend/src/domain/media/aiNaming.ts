@@ -7,7 +7,7 @@ import {
   isSiloEnabled,
   uploadMediaToSilo,
 } from "../../shared/storage/silo.js";
-import type { ImageNameModel } from "../../pipeline/imageNaming.js";
+import type { OpenCodeChatFn } from "../../pipeline/imageNaming.js";
 import {
   generateImageName,
   toImageSlug,
@@ -30,7 +30,8 @@ export interface NameMediaAssetOptions {
   pool?: Pool;
   apiKey?: string;
   model?: string;
-  modelClient?: ImageNameModel;
+  baseURL?: string;
+  chatFn?: OpenCodeChatFn;
   maxAttempts?: number;
 }
 
@@ -80,9 +81,9 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * Downloads an asset from Silo, asks Gemini Vision for a descriptive slug and
- * renames the object, updating the DB row in place. Never renames when Gemini
- * falls back, so the original upload stays usable.
+ * Downloads an asset from Silo, asks the OpenCode vision model for a
+ * descriptive slug and renames the object, updating the DB row in place. Never
+ * renames when the model falls back, so the original upload stays usable.
  */
 export async function nameMediaAsset(
   asset: PendingAiNameAsset,
@@ -102,7 +103,8 @@ export async function nameMediaAsset(
       originalFilename: asset.filename,
       apiKey: options.apiKey,
       model: options.model,
-      modelClient: options.modelClient,
+      baseURL: options.baseURL,
+      chatFn: options.chatFn,
     });
 
     if (!generated.usedAI) {
@@ -138,7 +140,7 @@ export async function nameMediaAsset(
       };
     }
 
-    // Gemini may describe the image with the same name it already has. Mark it
+    // The model may describe the image with the same name it already has. Mark it
     // as named without touching Silo to avoid needless copies.
     if (slug === toImageSlug(fileStem(asset.filename))) {
       const updated = await markMediaAssetAiNamed(
@@ -245,7 +247,7 @@ let namingInFlight = false;
 /**
  * Processes a bounded batch of assets that are waiting for AI naming. Designed
  * to run from the cron a couple of times a day (or manually from the UI), with
- * a pause between images to stay friendly to Gemini rate limits.
+ * a pause between images to stay friendly to API rate limits.
  */
 export async function namePendingMediaJob(
   options: NamePendingMediaJobOptions = {}
@@ -257,9 +259,9 @@ export async function namePendingMediaJob(
     failed: 0,
   };
 
-  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
-  if (!apiKey && !options.modelClient) {
-    return { ...empty, skippedReason: "GEMINI_API_KEY ausente" };
+  const apiKey = (options.apiKey ?? process.env.OPENCODE_API_KEY ?? "").trim();
+  if (!apiKey && !options.chatFn) {
+    return { ...empty, skippedReason: "OPENCODE_API_KEY ausente" };
   }
 
   if (!isSiloEnabled()) {

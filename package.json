@@ -22,7 +22,6 @@
     "test:frontend": "npm --prefix frontend run test"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.0",
     "dotenv": "^16.4.7",
     "grammy": "^1.35.0",
     "node-cron": "^3.0.3",

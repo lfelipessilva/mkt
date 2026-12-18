@@ -3,19 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SchemaType } from "@google/generative-ai";
-import {
-  toGeminiSchema,
-  parseJson,
-} from "../../src/pipeline/gemini.js";
 import {
   buildUserPrompt,
   cleanVisualTopic,
-  RESPONSE_SCHEMA,
   SYSTEM_INSTRUCTION,
 } from "../../src/pipeline/prompts.js";
 
-describe("pipeline: gemini & prompts", () => {
+describe("pipeline: prompts", () => {
   it("SYSTEM_INSTRUCTION é idêntico em config/prompts.js e no backend", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const configSource = fs.readFileSync(
@@ -67,8 +61,16 @@ describe("pipeline: gemini & prompts", () => {
     });
 
     assert.ok(prompt.includes("PERSONA: Jovem solteira"));
-    assert.ok(prompt.includes("TÍTULO DA CAPA (reescreva mantendo exatamente a mesma ideia): Como poupar no mercado"));
-    assert.ok(prompt.includes("BAIT PARA INSERIR EM UM DOS SLIDES ALEATÓRIOS (encaixe apenas onde fizer sentido natural): Dica secreta no final"));
+    assert.ok(
+      prompt.includes(
+        "TÍTULO DA CAPA (reescreva mantendo exatamente a mesma ideia): Como poupar no mercado"
+      )
+    );
+    assert.ok(
+      prompt.includes(
+        "BAIT PARA INSERIR EM UM DOS SLIDES ALEATÓRIOS (encaixe apenas onde fizer sentido natural): Dica secreta no final"
+      )
+    );
     assert.ok(prompt.includes("Slide 1 (Capa)"));
     assert.ok(prompt.includes("Slide 2 [ALEATORIA]"));
     assert.ok(prompt.includes("Slide 3 [APP LISTO]"));
@@ -96,24 +98,12 @@ describe("pipeline: gemini & prompts", () => {
 
     assert.ok(prompt.includes("FAMÍLIA DE INTRIGA DESTE POST: tempo"));
     assert.ok(prompt.includes('NÃO use a família "contradicao" do post anterior'));
-    assert.ok(prompt.includes('SEMENTE DE REFERÊNCIA: "essa cozinha ficou pronta em 1 fim de semana"'));
+    assert.ok(
+      prompt.includes(
+        'SEMENTE DE REFERÊNCIA: "essa cozinha ficou pronta em 1 fim de semana"'
+      )
+    );
     assert.ok(prompt.includes("Parta desta linha e ajuste ao cômodo/cena da foto"));
     assert.ok(prompt.includes('tema_visual="cozinha organizada"'));
-  });
-
-  it("toGeminiSchema converts json schema definition to Gemini schema", () => {
-    const schema = toGeminiSchema(RESPONSE_SCHEMA as any);
-    assert.equal(schema.type, SchemaType.OBJECT);
-    assert.ok(schema.properties);
-    assert.equal(schema.properties.tema_escolhido.type, SchemaType.STRING);
-    assert.equal(schema.properties.slides.type, SchemaType.ARRAY);
-  });
-
-  it("parseJson handles plain JSON and markdown-fenced JSON", () => {
-    const plain = '{"tema": "economia"}';
-    assert.deepEqual(parseJson(plain), { tema: "economia" });
-
-    const fenced = '```json\n{"tema": "economia"}\n```';
-    assert.deepEqual(parseJson(fenced), { tema: "economia" });
   });
 });

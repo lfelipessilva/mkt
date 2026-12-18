@@ -42,11 +42,9 @@ Painel Web: `http://localhost:3000/`
 | `NODE_ENV` | Ambiente (`production`, `development`, `test`) | `production` |
 | `DATABASE_URL` | String de conexão do banco PostgreSQL | `postgresql://user:pass@localhost:5432/shipworm` |
 | `API_TOKEN` / `API_KEY` | Bearer token exigido nas rotas `/api/v1/*` | `your-secret-token` |
-| `AI_PROVIDER` | Provedor de IA para geração de copy (`deepseek`, `gemini`) | `deepseek` |
-| `DEEPSEEK_API_KEY` | Chave de API DeepSeek para geração de copy | *(obrigatório se AI_PROVIDER=deepseek)* |
-| `DEEPSEEK_MODEL` | Modelo DeepSeek utilizado | `deepseek-chat` |
-| `GEMINI_API_KEY` | Chave de API Google Gemini (alternativa) | *(obrigatório se AI_PROVIDER=gemini)* |
-| `GEMINI_MODEL` | Modelo Gemini utilizado | `gemini-2.5-flash` |
+| `OPENCODE_API_KEY` | Chave única da API do OpenCode Console (copy do carrossel + nomeação de mídia) | *(obrigatório)* |
+| `OPENCODE_MODEL` | Modelo usado em todas as chamadas de IA | `deepseek-v4.1-flash` |
+| `OPENCODE_BASE_URL` | Base URL da API OpenAI-compatível do Console | `https://opencode.ai/inference/openai/v1` |
 | `TELEGRAM_BOT_TOKEN` | Token do Bot Telegram | *(opcional)* |
 | `TELEGRAM_CHAT_ID` | Chat ID padrão de destino para envios do Telegram | *(opcional)* |
 | `TELEGRAM_NOTIFY_CHAT_ID` | Chat ID específico para notificações de automação e botões de aprovação (fallback para `TELEGRAM_CHAT_ID`) | `1234567` *(opcional)* |
@@ -70,6 +68,20 @@ Painel Web: `http://localhost:3000/`
 | `SOCIAL_PROVIDER` | Provedor de publicação social (`buffer`, `postforme`) | `buffer` |
 | `BUFFER_API_URL` | URL base da API do Buffer | `https://api.buffer.com` |
 | `BUFFER_ACCESS_TOKEN` | Token de acesso OAuth / API do Buffer | *(obrigatório para Buffer)* |
+
+## IA (OpenCode Console)
+
+Toda a IA do projeto (copy dos carrosséis e nomeação de mídias) passa por um cliente único em `backend/src/pipeline/opencode.ts`, que fala a API OpenAI-compatível do OpenCode Console:
+
+- **Base URL:** `https://opencode.ai/inference/openai/v1` (endpoint `POST /chat/completions`), sobrescrita por `OPENCODE_BASE_URL`.
+- **Autenticação:** `Authorization: Bearer $OPENCODE_API_KEY`.
+- **Modelo padrão:** `deepseek-v4.1-flash`, configurável por `OPENCODE_MODEL`.
+
+Para criar a key: abra o [OpenCode Console](https://opencode.ai/console), clique no menu da conta (canto superior direito) → **Account** → **Personal API keys** → **Add API key**, escolha o workspace, um nome e (opcionalmente) validade, clique em **Create** e copie a key (ela aparece uma única vez). Cole no `.env` do servidor como `OPENCODE_API_KEY`.
+
+Não use `deepseek-v4.1-flash-free`: o free tier só funciona dentro do cliente OpenCode; por API ele responde 403. O app usa o modelo pago `deepseek-v4.1-flash`.
+
+A nomeação de mídia envia a imagem como `image_url` com data URL base64 (JPEG, PNG, GIF ou WebP). Timeout, retry com backoff em 429/5xx (respeitando `Retry-After`) e falhas ficam registrados em `ai_name_error`, com o asset saindo da fila `pending` após `MEDIA_NAMING_MAX_ATTEMPTS`.
 
 ## Publicação Social (Buffer & TikTok)
 
@@ -103,7 +115,7 @@ Os carrosséis gerados (slides renderizados e `meta.json`) são armazenados de f
 
 O upload é sempre rápido: a imagem é comprimida (opcionalmente), gravada no Silo com um nome seguro (ex.: `img_1234.jpg`) e indexada em `media_assets`. Quando a opção **Nomear com IA** está marcada, o asset entra na fila `ai_name_status = 'pending'`.
 
-Um worker em background (`namePendingMediaJob`) roda de acordo com `MEDIA_NAMING_CRON_SCHEDULE` (padrão `0 3,15 * * *`, duas vezes ao dia). Ele baixa cada imagem pendente do Silo, consulta o Gemini Vision, renomeia o objeto no Silo e atualiza `storage_path`/`filename` na mesma linha, preservando as referências por `media_id`. Assets que já estão com o nome correto apenas saem da fila; falhas são registradas em `ai_name_error` e o asset deixa de ser tentado após `MEDIA_NAMING_MAX_ATTEMPTS`.
+Um worker em background (`namePendingMediaJob`) roda de acordo com `MEDIA_NAMING_CRON_SCHEDULE` (padrão `0 3,15 * * *`, duas vezes ao dia). Ele baixa cada imagem pendente do Silo, consulta o modelo de visão do OpenCode, renomeia o objeto no Silo e atualiza `storage_path`/`filename` na mesma linha, preservando as referências por `media_id`. Assets que já estão com o nome correto apenas saem da fila; falhas são registradas em `ai_name_error` e o asset deixa de ser tentado após `MEDIA_NAMING_MAX_ATTEMPTS`.
 
 Para rodar a fila manualmente (ou forçar o backfill da biblioteca existente), use o botão **Nomear pendentes agora** na tela de mídias ou:
 
