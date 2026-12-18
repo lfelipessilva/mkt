@@ -14,17 +14,18 @@ O operador pensa por **tipo** (`single_man`, `single_woman`, `couple_men`, `coup
 
 1. **Menu por tipo:** quatro entradas na sidebar (Homem Solteiro, Mulher Solteira, Casal Homens, Casal Mulheres), cada uma abrindo um workspace do tipo.
 2. **Entrada separada “Compartilhado & Listo”:** edita arquétipos/baits `shared`, mídias `shared` e mídias `listo`. As telas `Textos` e `Mídias` deixam de existir como menus.
-3. **Edição completa no workspace:** imagens (upload, remoção, nomeação pendente, ativação) e textos (arquétipos, gatilhos de mistério e sementes de intriga) do escopo na mesma página.
+3. **Edição completa no workspace:** imagens (upload, remoção, nomeação pendente, ativação) e textos (arquétipos e baits) do escopo na mesma página.
 4. **Pool efetivo visível:** o workspace do tipo mostra itens `shared` que também são usados por ele, com badge e somente leitura, e um atalho para a entrada compartilhada. Itens do tipo são editáveis ali.
-5. **Padronização de arquétipos e baits:** uma única tabela, um único conjunto de rotas e um único modelo de edição. Bait acrescenta `family`; arquétipo acrescenta `theme`. A geração continua igual.
+5. **Padronização de arquétipos e baits:** uma única tabela, um único conjunto de rotas e um único modelo de edição. Os dois têm exatamente os mesmos campos: `text`, `sort_order`, `active` e `kind`. Sem `family` e sem `theme`.
 6. **Contadores por item:** usos, última utilização e, para textos, publicados e média de views. Sem janela de tempo (all-time).
 7. **Prévia local:** “Sortear combinação” no workspace do tipo escolhe capa, randoms, listo, arquétipo e bait ativos do pool efetivo, sem gerar carrossel.
 8. **Banco enxuto:** unificar conteúdo, derivar uso de mídia dos slides, remover métricas não lidas, colapsar as colunas de bait do run e substituir o plano materializado de slots por plano derivado + estado mínimo.
 
 ## Não-Objetivos
 
-- Não mudar seleção, prompts, geração, render, dispatch, Zernio ou rotina de publicação, exceto pelas consultas/tabelas renomeadas.
+- Não mudar seleção de imagens/arquétipos, render, dispatch, Zernio ou rotina de publicação, exceto pelas consultas/tabelas renomeadas.
 - Não importar/capturar posts virais nem gerar arquétipos/baits por IA.
+- Não manter classificação de baits por família de intriga (removida de propósito; ver §6).
 - Não criar kits por conta, novos tipos/roles nem mudar o modelo de `persona`.
 - Não adicionar histórico de métricas por post (o `tiktok_metrics` atual não é lido; sai).
 - Não redesenhar Galeria, Desempenho ou Rotina além do necessário para os novos nomes de campos/tabelas.
@@ -41,7 +42,7 @@ O operador pensa por **tipo** (`single_man`, `single_woman`, `couple_men`, `coup
 ### Modelo de conteúdo
 
 - **A. Manter `archetypes` e `baits` separados e só padronizar a UI:** menor risco, mas não resolve a duplicação de store, rotas e testes.
-- **B. Unificar em `content_items` com `kind` (escolhida):** uma tabela, um CRUD, `family` e `theme` opcionais. A seleção continua lendo o mesmo conteúdo.
+- **B. Unificar em `content_items` com `kind` (escolhida):** uma tabela, um CRUD e os mesmos campos para os dois tipos. A seleção lê o mesmo conteúdo, sem metadados de agrupamento.
 - **C. Uma tabela genérica com `metadata JSONB`:** simples de criar, ruim de consultar/validar. Descartada.
 
 ### Agendamento (`auto_post_slots`)
@@ -64,14 +65,10 @@ CREATE TABLE content_items (
   scope       content_scope NOT NULL,
   kind        content_kind NOT NULL,
   text        TEXT NOT NULL,
-  family      TEXT,              -- bait: null = gatilho de mistério; preenchido = família de intriga
-  theme       TEXT,              -- arquétipo: agrupamento visual livre
   sort_order  INT NOT NULL DEFAULT 0,
   active      BOOLEAN NOT NULL DEFAULT true,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (kind <> 'archetype' OR family IS NULL),
-  CHECK (kind <> 'bait' OR theme IS NULL)
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX content_items_archetype_title_unique
@@ -81,16 +78,14 @@ CREATE INDEX content_items_scope_kind_order
   ON content_items (scope, kind, sort_order, created_at, id);
 ```
 
-Migração copia `archetypes` (`kind='archetype'`, `text=title`) e `baits` (`kind='bait'`, `text=body`, `family`), depois remove as tabelas antigas. Não há seed novo: `scripts/seed-from-legacy.ts` passa a escrever via novo store.
-
-`family` continua validado contra `INTRIGA_FAMILIES` na API; `theme` é texto livre com `trim` e vazio → `null`. Arquétipo não aceita `family`; bait não aceita `theme`.
+Migração copia `archetypes` (`kind='archetype'`, `text=title`) e `baits` (`kind='bait'`, `text=body`, descartando `family`), deduplicando baits por `scope + text` exato se houver duplicata (mantém o primeiro por `sort_order, created_at, id`), depois remove as tabelas antigas. Não há seed novo: `scripts/seed-from-legacy.ts` passa a escrever via novo store.
 
 ### 2. Backend: rotas unificadas de conteúdo
 
 Novo módulo `domain/content/items/` (schemas, store, routes), registrado em `app.ts` sob `/api/v1/content`:
 
 - `GET /api/v1/content/items?scope=<scope>&kind=<archetype|bait>` — lista ordenada.
-- `PUT /api/v1/content/items` — body `{ scope, kind, items: [{ id?, text, family?, theme?, sort_order?, active? }] }`.
+- `PUT /api/v1/content/items` — body `{ scope, kind, items: [{ id?, text, sort_order?, active? }] }`.
 - `DELETE /api/v1/content/items/:id` — remove um item.
 
 Regras de `PUT` (mesmo comportamento de `replace*ForScope` atual):
@@ -117,15 +112,14 @@ Resposta:
   "archetypes": [
     {
       "id": "...", "scope": "single_woman", "origin": "type",
-      "text": "...", "theme": "casa", "sort_order": 0, "active": true,
+      "text": "...", "sort_order": 0, "active": true,
       "stats": { "uses": 12, "last_used_at": "...", "published_count": 4, "avg_views": 1820 }
     }
   ],
   "baits": [
     {
       "id": "...", "scope": "shared", "origin": "shared",
-      "text": "...", "family": "tempo", "kind": "intrigue",
-      "sort_order": 0, "active": true,
+      "text": "...", "sort_order": 0, "active": true,
       "stats": { "uses": 3, "last_used_at": "...", "published_count": 1, "avg_views": 900 }
     }
   ],
@@ -141,7 +135,6 @@ Regras de montagem:
 
 - **Tipo:** arquétipos/baits efetivos = `shared + role`, usando as regras atuais de merge (tipo vence em duplicidade por texto normalizado); incluir inativos. `origin` é o `scope` real da linha.
 - **Compartilhado:** sem merge; apenas `scope='shared'` em textos e mídia `random`, mais mídias `scope='listo'`. `accounts` retorna `[]`.
-- **Tipo `kind` do bait:** `family == null` → `mystery`; caso contrário `intrigue`.
 - **Mídias:** `cover` = tipo, categoria `cover`; `random` = tipo + `shared`, categoria `random`; `listo` = escopo `listo`, categoria `listo` (somente leitura no tipo, editável no compartilhado). Incluir inativas com flag `active`.
 - **Contas:** contas com `role = scope`, incluindo desabilitadas. No workspace `shared`, lista vazia.
 
@@ -150,8 +143,7 @@ Regras de montagem:
 Base de runs de um tipo: `carousel_runs.account_role = :scope AND status <> 'failed'`, data do uso = `COALESCE(generated_at, created_at)`. No workspace `shared`, a base são todos os runs não falhos (todas as roles). **Todo item exibido no workspace de um tipo usa a base daquele tipo — inclusive itens `shared` e imagens `listo` mostrados ali (somente leitura).** No workspace `shared`, os contadores são globais (todas as roles).
 
 - **Arquétipo:** agrupa por `archetype_title = text`; `uses`, `last_used_at`, `published_count`, `avg_views`.
-- **Bait mistério:** `bait_family IS NULL AND bait_text = text`.
-- **Bait intriga:** `bait_family = family AND bait_text = text`.
+- **Bait:** agrupa por `bait_text = text`; mesmos campos do arquétipo.
 - **Imagem:** derivado de `carousel_slides` (`media_id`) + `carousel_runs`, filtrado pela base do escopo: `uses = COUNT(DISTINCT cs.run_id)`, `last_used_at = MAX(COALESCE(cr.generated_at, cr.created_at))`.
 - **Publicados:** somente `tiktok_posts.publish_status = 'published'`. `published_count` conta todos; `avg_views` é `AVG(views)` apenas sobre publicados com alguma métrica (`views > 0 OR likes > 0 OR comments > 0 OR shares > 0 OR saves > 0`), senão `null`.
 - **Imagens não têm** `published_count`/`avg_views`.
@@ -173,22 +165,31 @@ Mudanças:
 
 Nenhuma query lê a tabela; `tiktok_posts` já guarda a métrica atual. Migração `014_drop_tiktok_metrics.sql` remove a tabela e o `INSERT` em `metricsSync` sai. Testes que verificavam o snapshot passam a verificar só a atualização de `tiktok_posts`.
 
-### 6. Banco: um único campo de bait no run
+### 6. Banco e geração: um único bait, sem famílias
 
-`carousel_runs.bait_body` e `bait_seed` são mutuamente exclusivos:
-
-- mistério → `bait_body` preenchido, `bait_family` nulo;
-- intriga → `bait_seed` preenchido, `bait_family` preenchido.
+**Sem `family` e sem `theme` em lugar nenhum.** Os baits deixam de ser divididos entre gatilhos de mistério e sementes de intriga: viram uma lista plana de frases (`content_items.kind='bait'`).
 
 Migração `015_run_bait_text.sql`:
 
 ```sql
 ALTER TABLE carousel_runs ADD COLUMN bait_text TEXT;
 UPDATE carousel_runs SET bait_text = COALESCE(bait_seed, bait_body);
-ALTER TABLE carousel_runs DROP COLUMN bait_body, DROP COLUMN bait_seed;
+ALTER TABLE carousel_runs
+  DROP COLUMN bait_body,
+  DROP COLUMN bait_seed,
+  DROP COLUMN bait_family;
 ```
 
-`createCarouselRun` recebe `bait_text`; `generateOneCarousel` grava `selection.baitTrigger ?? selection.baitSeed`; `bait_family` continua distinguindo mistério/intriga. API e frontend passam a usar `bait_text` (Galeria, RunCard, Performance, histórico de baits). O histórico de baits agrupa por `bait_family`/`bait_text` em vez de duas colunas.
+`bait_text` guarda a frase de referência usada (o antigo `bait_body` ou `bait_seed`). Runs antigos de intriga sem semente ficam com `bait_text = NULL`; aceito.
+
+Mudanças na seleção e no prompt:
+
+- `selectCarousel`/`CarouselSelection`: campos de bait viram só `baitText: string | null`. Remove o sorteio 50/50 mistério/intriga, `baitFamily`, `baitSeed`, `lastBaitFamily`, `pickIntrigaFamily`, `pickIntrigaSeed`, `intrigaSeedKey`, `intrigaUsageEntry` e as constantes de famílias (`domain/baits/families.ts` sai).
+- Se houver baits ativos no pool efetivo, todo post escolhe um bait aleatório evitando repetir os usados recentemente da conta (`carousel_runs.bait_text` dos últimos `USAGE_DAYS`). Sem baits ativos, o post segue sem bait.
+- `generateOneCarousel` grava `bait_text = selection.baitText`; `buildCopyRequest`/adapters recebem só `baitText`.
+- Prompt (`pipeline/prompts.ts`): remove o bloco “FAMÍLIAS DE INTRIGA” e as regras separadas de mistério/intriga/semente. Fica uma regra única de **BAIT DE REFERÊNCIA** (~o mesmo texto de referência): o modelo escolhe um slide aleatório (não a capa) que mais combina, encaixa/adapta a referência ao `tema_visual` da foto sem copiar palavra por palavra se não couber, mantém o bait como único assunto do slide e não mistura com finanças/compras. Sem bait → `SEM BAIT NESTE POST` (não inventa).
+- `carousel_runs` (schemas/store/API/frontend: Galeria, RunCard, Performance, PerformanceCard) e `tiktok`/`social` passam a usar só `bait_text`. O histórico de baits lê `bait_text` e compara por texto.
+- `scripts/seed-from-legacy.ts` achata `config/baits.json` e todos os arrays de `config/intriga.json` numa única lista de baits `shared`, deduplicando por texto normalizado; as chaves de família do JSON são ignoradas. Os arquivos de config continuam como fonte do texto.
 
 ### 7. Banco: plano derivado + `routine_slots` fina
 
@@ -255,24 +256,24 @@ Mudanças de comportamento:
 - `App.tsx`, `tabLoaders.ts`, `Sidebar.tsx`, `TAB_TITLES` e `ResolvedLocation` acompanham o novo par `(tab, scope)`.
 - `TextsPage.tsx` e `MediaPage.tsx` são removidos; seus painéis viram componentes reutilizáveis:
   - `MediaLibraryPanel` (upload em lote com preview/compressão/nomeação IA, lista, exclusão, categorias permitidas por escopo);
-  - `ArchetypePanel` (texto, `theme` com sugestões dos temas já usados, ativo, ordem, adicionar/remover);
-  - `BaitsPanel` (duas seções: gatilhos de mistério `family=null` e sementes agrupadas por família; seletor de família com rótulos PT-BR; texto, ativo, ordem, adicionar/remover).
+  - `ArchetypePanel` (texto, ativo, ordem, adicionar/remover);
+  - `BaitsPanel` (lista plana: texto, ativo, ordem, adicionar/remover).
 - Itens `shared` exibidos no workspace do tipo levam badge “shared”, campos desabilitados e link “Editar em Compartilhado”.
 - Edições usam draft por painel + botão salvar, como a `TextsPage` atual; salvam via `PUT /content/items` com `scope` e `kind` do painel e invalidam `workspace(scope)`, `contentItems(scope, kind)` e `media`.
 - Upload de mídia usa os endpoints existentes: tipo → `scope=role`, categorias `cover|random`; compartilhado → `scope=shared`, `category=random`; listo → `scope=listo`, `category=listo`.
-- Prévia “Sortear combinação” escolhe localmente capa + 3–4 randoms + listo + arquétipo + bait ativos do pool efetivo e mostra capa, miniaturas, título e bait/família. Sem chamada de IA, render ou publicação. Aviso quando o pool ativo é insuficiente.
+- Prévia “Sortear combinação” escolhe localmente capa + 3–4 randoms + listo + arquétipo + bait ativos do pool efetivo e mostra capa, miniaturas, título e bait. Sem chamada de IA, render ou publicação. Aviso quando o pool ativo é insuficiente.
 - `types.ts`: `ContentItem`, `ContentKind`, `WorkspaceScope`, `ContentWorkspaceResponse`; `Archetype`/`Bait` viram aliases ou somem. `api.ts`: `getContentWorkspace(scope)`, `getContentItems(scope, kind)`, `putContentItems(scope, kind, items)`; `queries.ts`: `workspace(scope)`, `contentItems(scope, kind)`.
 
 ### 9. Pipeline e seed
 
 - `domain/content/effective.ts` lê `content_items` (`scope IN ('shared', role)`, `kind`, `active = true`) e mantém as regras de merge por texto normalizado.
-- `pipeline/select.ts` usa o novo store/consulta para arquétipos e baits; `previous bait` passa a ler `bait_text`/`bait_family`.
-- `scripts/seed-from-legacy.ts` continua lendo `config/archetypes.json`, `config/baits.json` e `config/intriga.json`, mas grava via `replaceContentItemsForScope`.
+- `pipeline/select.ts` usa o novo store/consulta para arquétipos e baits; escolhe um bait por texto e lê o histórico recente de `carousel_runs.bait_text`.
+- `scripts/seed-from-legacy.ts` lê `config/archetypes.json`, `config/baits.json` e `config/intriga.json` (achatado, sem famílias) e grava via `replaceContentItemsForScope`.
 
 ### 10. Arquivos previstos
 
 - **Migrations:** `012_content_items.sql`, `013_drop_media_usage.sql`, `014_drop_tiktok_metrics.sql`, `015_run_bait_text.sql`, `016_routine_slots.sql`.
-- **Backend:** `domain/content/items/{schemas,store,routes}.ts`, `domain/content/workspace.ts`, `domain/content/routes.ts`; remoção de `domain/archetypes/*` e `domain/baits/store|schemas|routes` (mantendo `baits/families.ts`); ajustes em `app.ts`, `content/effective.ts`, `pipeline/select.ts`, `runs/{generate,store,schemas}.ts`, `tiktok/{store,schemas}.ts`, `social/{polling,metricsSync}.ts`, `media/store.ts`, `automation/{planner,slots,ticker,approve,routes}.ts`, `scripts/seed-from-legacy.ts`.
+- **Backend:** `domain/content/items/{schemas,store,routes}.ts`, `domain/content/workspace.ts`, `domain/content/routes.ts`; remoção de `domain/archetypes/*` e de `domain/baits/*` (inclusive `families.ts`); ajustes em `app.ts`, `content/effective.ts`, `pipeline/{select,prompts}.ts`, `ai/copy.ts`, `pipeline/{gemini,deepseek}.ts`, `runs/{generate,store,schemas}.ts`, `tiktok/{store,schemas}.ts`, `social/{polling,metricsSync}.ts`, `media/store.ts`, `automation/{planner,slots,ticker,approve,routes}.ts`, `scripts/seed-from-legacy.ts`.
 - **Frontend:** `tabs/ContentWorkspacePage.tsx`, `components/content/{MediaLibraryPanel,ArchetypePanel,BaitsPanel,CombinationPreview}.tsx`; ajustes em `navigation.ts`, `tabLoaders.ts`, `App.tsx`, `components/Sidebar.tsx`, `types.ts`, `api.ts`, `queries.ts`, `GalleryPage.tsx`, `PerformancePage.tsx`, `RunCard.tsx`, `PerformanceCard.tsx`; remoção de `TextsPage.tsx` e `MediaPage.tsx`.
 - **Testes:** novos de migração (012–016), CRUD unificado, workspace/contadores, plano derivado e estado de slots; atualização dos testes de conteúdo efetivo, pipeline, mídia, runs, social, automação e scripts.
 
@@ -281,10 +282,11 @@ Mudanças de comportamento:
 - Sidebar mostra os quatro tipos e “Compartilhado & Listo”; `/textos` e `/midias` redirecionam; nenhuma tela antiga fica acessível.
 - Workspace do tipo abre com imagens, arquétipos e baits do tipo editáveis, itens `shared` visíveis e somente leitura, contadores e prévia funcionando.
 - Workspace compartilhado edita textos `shared`, mídias `shared/random` e mídias `listo`; upload/remoção/nomeação IA funcionam nos escopos corretos.
-- Arquétipos e baits são criados, editados, reordenados, ativados/desativados e removidos via um único CRUD; `family` e `theme` validados e persistidos.
-- `content_items` contém os mesmos registros/atributos das tabelas antigas; geração e merge continuam escolhendo o mesmo pool.
+- Arquétipos e baits são criados, editados, reordenados, ativados/desativados e removidos via um único CRUD, com os mesmos campos; nenhum campo `family` ou `theme` existe em banco, API, seed ou UI.
+- `content_items` preserva textos/ordem/ativo das tabelas antigas (baits deduplicados por texto); merge e seleção de imagens/arquétipos continuam iguais, e baits são escolhidos de uma lista única sem repetir os recentes.
 - `media_usage` e `tiktok_metrics` não existem; uso de mídia e métricas atuais continuam corretos.
-- `carousel_runs.bait_text` preserva o valor antigo (`COALESCE(bait_seed, bait_body)`); Galeria/Performance/RunCard mostram o mesmo bait.
+- `carousel_runs.bait_text` preserva o valor antigo (`COALESCE(bait_seed, bait_body)`) e `bait_family`/`bait_seed`/`bait_body` não existem; Galeria/Performance/RunCard mostram o bait pelo novo campo.
+- Prompt não menciona famílias de intriga; toda referência de bait usa a mesma regra, e post sem bait ativo não inventa bait.
 - Rotina continua agendando, aprovando, reprocessando e exibindo estados; slots históricos realmente executados são preservados; plano do dia não muda entre ticks.
 - `npm test`, `npm run build` e migração em banco limpo passam; migração em banco com dados preserva contagens e vínculos.
 
@@ -294,5 +296,6 @@ Mudanças de comportamento:
 - Algoritmo determinístico exato do plano diário (hash/seed, arredondamento de minutos e desempate), mantendo a distribuição dentro da janela e a estabilidade no dia.
 - Índices auxiliares de contadores (`carousel_runs`, `carousel_slides`) conforme plano de execução observado.
 - Rótulos, ordenação e formato dos números no frontend; detalhes visuais da prévia.
+- Redação final da regra unificada de bait no prompt, preservando tom, formato e proibições do `SYSTEM_INSTRUCTION` atual.
 - Estratégia de redirecionamento/alias de links antigos além de `/textos` e `/midias` (ex.: deep links de notificação), se algum ainda apontar para telas removidas.
 - Testes de concorrência do claim de `routine_slots` em mais de um processo, se o deploy passar a rodar múltiplas instâncias.
