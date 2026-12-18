@@ -39,8 +39,8 @@ const TAB_TITLES: Record<NavTab, string> = {
   desempenho: "Desempenho de Carrosséis",
   galeria: "Galeria de Carrosséis",
   contas: "Configuração de Contas",
-  tipos: "Conteúdo dos Tipos",
-  compartilhado: "Compartilhado & Listo",
+  tipos: "Conteúdo",
+  compartilhado: "Conteúdo",
   rotina: "Rotina de Postagem",
 };
 
@@ -121,6 +121,7 @@ function ShellContent(): React.JSX.Element {
         return;
       }
       if (tab === "tipos") {
+        if (currentTab === "tipos" || currentTab === "compartilhado") return;
         navigateToWorkspace(
           workspaceScope !== "shared" ? workspaceScope : "single_man"
         );
@@ -156,7 +157,6 @@ function ShellContent(): React.JSX.Element {
           currentTab={currentTab}
           workspaceScope={workspaceScope}
           onSelectTab={navigateToTab}
-          onSelectWorkspace={navigateToWorkspace}
         />
       </div>
 
@@ -172,7 +172,6 @@ function ShellContent(): React.JSX.Element {
               currentTab={currentTab}
               workspaceScope={workspaceScope}
               onSelectTab={navigateToTab}
-              onSelectWorkspace={navigateToWorkspace}
               onNavigate={() => setMobileNavOpen(false)}
               onClose={() => setMobileNavOpen(false)}
             />
