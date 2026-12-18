@@ -19,7 +19,7 @@ describe("Navigation & Types verification", () => {
       "contas",
       "textos",
       "midias",
-      "integracoes",
+      "rotina",
     ];
 
     // Assert that 'gerar' is not part of validTabs
@@ -28,6 +28,9 @@ describe("Navigation & Types verification", () => {
     // @ts-expect-error "gerar" should not be assignable to NavTab
     const invalidTab: NavTab = "gerar";
     assert.ok(invalidTab);
+    // @ts-expect-error "integracoes" was renamed to "rotina"
+    const renamedTab: NavTab = "integracoes";
+    assert.ok(renamedTab);
   });
 });
 
@@ -77,7 +80,7 @@ describe("URL navigation", () => {
   describe("buildTabUrl", () => {
     it("returns the tab path", () => {
       assert.equal(buildTabUrl("textos"), "/textos");
-      assert.equal(buildTabUrl("integracoes"), "/integracoes");
+      assert.equal(buildTabUrl("rotina"), "/rotina");
     });
 
     it("keeps a focused run on the gallery URL", () => {
@@ -146,6 +149,35 @@ describe("URL navigation", () => {
         tab: "midias",
         runId: undefined,
         url: "/midias",
+      });
+    });
+
+    it("redirects the legacy /integracoes path to the canonical /rotina URL", () => {
+      assert.deepEqual(resolveLocation("/integracoes", ""), {
+        tab: "rotina",
+        runId: undefined,
+        url: "/rotina",
+      });
+      assert.deepEqual(resolveLocation("/Integracoes/", ""), {
+        tab: "rotina",
+        runId: undefined,
+        url: "/rotina",
+      });
+    });
+
+    it("redirects the legacy ?tab=integracoes deep link to the canonical /rotina URL", () => {
+      assert.deepEqual(resolveLocation("/", "?tab=integracoes"), {
+        tab: "rotina",
+        runId: undefined,
+        url: "/rotina",
+      });
+    });
+
+    it("keeps the path winning over a legacy ?tab=integracoes query", () => {
+      assert.deepEqual(resolveLocation("/galeria", "?tab=integracoes"), {
+        tab: "galeria",
+        runId: undefined,
+        url: "/galeria",
       });
     });
   });

@@ -20,15 +20,8 @@ import type {
   TikTokPerformanceItem,
   TikTokPost,
   UpsertTikTokPostInput,
-  TikTokSyncRun,
   AppSettings,
-  AutomationSchedule,
-} from "./types";
-
-export {
-  formatScheduleStatus,
-  formatScheduleChannel,
-  formatPublicationStatus,
+  PostWindow,
 } from "./types";
 
 export type { GenerateCarouselsInput, GenerationJobProgress };
@@ -477,11 +470,6 @@ export async function syncTikTok(): Promise<TikTokSyncResult> {
   });
 }
 
-export async function getLatestTikTokSync(): Promise<TikTokSyncRun | null> {
-  const res = await apiFetch<{ latest: TikTokSyncRun | null }>("/tiktok/sync/latest");
-  return res.latest;
-}
-
 export async function getSettings(): Promise<AppSettings> {
   return apiFetch<AppSettings>("/settings");
 }
@@ -499,29 +487,25 @@ export async function updateSetting(
   );
 }
 
-export async function testDispatch(): Promise<{ ok: boolean; message: string; runsDispatched?: number }> {
-  // Test dispatch runs the generation or dispatches latest pending
-  // Here it triggers generateCarousels to dispatch active accounts or telegram test
-  return apiFetch<{ ok: boolean; message: string; runsDispatched?: number }>("/settings/test-dispatch", {
-    method: "POST",
-  }).catch(async () => {
-    // Fallback: test dispatch via generation run or ping
-    return { ok: true, message: "Disparo de teste simulado com sucesso" };
+export interface RoutineSettings {
+  count_per_day: number;
+  windows: PostWindow[];
+  timezone: string;
+}
+
+export async function getRoutineSettings(): Promise<RoutineSettings> {
+  return apiFetch<RoutineSettings>("/settings/routine");
+}
+
+export async function saveRoutineSettings(input: {
+  count_per_day: number;
+  windows: PostWindow[];
+}): Promise<RoutineSettings> {
+  return apiFetch<RoutineSettings>("/settings/routine", {
+    method: "PUT",
+    body: JSON.stringify(input),
   });
 }
 
-export async function getAutomationSchedule(
-  date?: string,
-  optionsOrSignal?: { signal?: AbortSignal } | AbortSignal
-): Promise<AutomationSchedule> {
-  const query = date ? `?date=${encodeURIComponent(date)}` : "";
-  const signal =
-    optionsOrSignal instanceof AbortSignal
-      ? optionsOrSignal
-      : optionsOrSignal?.signal;
-  return apiFetch<AutomationSchedule>(`/automation/schedule${query}`, {
-    signal,
-  });
-}
 
 

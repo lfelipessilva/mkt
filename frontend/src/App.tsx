@@ -8,7 +8,7 @@ import { TextsPage } from "./tabs/settings/TextsPage";
 import { MediaPage } from "./tabs/settings/MediaPage";
 import { GalleryPage } from "./tabs/GalleryPage";
 import { PerformancePage } from "./tabs/PerformancePage";
-import { IntegrationsPage } from "./tabs/IntegrationsPage";
+import { RoutinePage } from "./tabs/RoutinePage";
 import { Menu, Users } from "lucide-react";
 import { cn } from "./ui";
 import {
@@ -27,7 +27,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   contas: "Configuração de Contas",
   textos: "Biblioteca de Textos",
   midias: "Biblioteca de Mídias",
-  integracoes: "Integrações & Despacho",
+  rotina: "Rotina de Postagem",
 };
 
 const APP_TITLE = "Listo Ops Studio";
@@ -179,8 +179,8 @@ function ShellContent(): React.JSX.Element {
             <TextsPage />
           ) : currentTab === "midias" ? (
             <MediaPage />
-          ) : currentTab === "integracoes" ? (
-            <IntegrationsPage />
+          ) : currentTab === "rotina" ? (
+            <RoutinePage />
           ) : (
             <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
               <span className="w-fit rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
