@@ -73,8 +73,16 @@ function parsePathResolution(pathname: string): PathResolution | undefined {
     return { tab: "compartilhado", workspaceScope: "shared" };
   }
 
+  if (normalized === TAB_PATHS.tipos) {
+    return { tab: "tipos", workspaceScope: ACCOUNT_ROLES[0] };
+  }
+
   if (normalized === LEGACY_INTEGRACOES_PATH) {
     return { tab: "rotina" };
+  }
+
+  if (normalized === "/conteudo") {
+    return { tab: "tipos", workspaceScope: ACCOUNT_ROLES[0] };
   }
 
   const roleMatch = /^\/tipos\/([^/]+)$/.exec(normalized);

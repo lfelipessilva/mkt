@@ -3,7 +3,6 @@ import { Sparkles } from "lucide-react";
 import {
   Badge,
   Button,
-  EmptyState,
   InlineAlert,
   SectionCard,
 } from "../../ui";
@@ -35,34 +34,31 @@ export function CombinationPreview({
 
   return (
     <SectionCard
-      title="Prévia da combinação"
-      description="Sorteio local de capa, randoms, Listo, arquétipo e bait ativos do pool efetivo. Não gera carrossel nem publica."
-      icon={<Sparkles className="h-4 w-4" />}
+      padding="sm"
+      title={
+        <span className="inline-flex items-center gap-1 text-xs">
+          <Sparkles className="h-3 w-3 text-blue-600" />
+          Prévia da combinação
+        </span>
+      }
       actions={
-        <Button variant="primary" size="sm" onClick={handleDraw}>
+        <Button variant="outline" size="sm" onClick={handleDraw}>
           <Sparkles className="h-3.5 w-3.5" />
           Sortear combinação
         </Button>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {issues.length > 0 && (
           <InlineAlert tone="warning">
-            Pool ativo insuficiente para sortear: {issues.join("; ")}.
+            Pool ativo insuficiente: {issues.join("; ")}.
           </InlineAlert>
         )}
 
-        {!selection && issues.length === 0 && (
-          <EmptyState
-            title="Nenhuma combinação sorteada"
-            description="Clique em “Sortear combinação” para visualizar uma prévia local com os itens ativos."
-          />
-        )}
-
         {selection && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[220px_1fr]">
-            <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[180px_1fr]">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Capa
               </span>
               <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
@@ -82,9 +78,9 @@ export function CombinationPreview({
               </div>
             </div>
 
-            <div className="flex min-w-0 flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Randoms ({selection.randoms.length})
                 </span>
                 <div className="grid grid-cols-4 gap-2">
@@ -103,8 +99,8 @@ export function CombinationPreview({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="relative aspect-[4/5] w-16 flex-none overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                <div className="relative aspect-[4/5] w-12 flex-none overflow-hidden rounded-md border border-slate-200 bg-slate-100">
                   <AuthImage
                     storagePath={selection.listo.storage_path}
                     alt={selection.listo.filename}
@@ -112,7 +108,7 @@ export function CombinationPreview({
                   />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     Listo (final)
                   </span>
                   <p className="truncate text-xs text-slate-600">
@@ -121,20 +117,20 @@ export function CombinationPreview({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     Arquétipo
                   </span>
-                  <h4 className="mt-1 text-base font-semibold tracking-tight text-slate-900">
+                  <h4 className="mt-0.5 text-sm font-semibold tracking-tight text-slate-900">
                     {selection.archetype.text}
                   </h4>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     Bait
                   </span>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
                     {selection.bait.text}
                   </p>
                 </div>

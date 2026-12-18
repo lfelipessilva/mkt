@@ -2,6 +2,7 @@ import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Users } from "lucide-react";
 import {
+  ACCOUNT_ROLES,
   ROLE_LABELS,
   type ContentItemInput,
   type ContentKind,
@@ -20,15 +21,18 @@ import {
   Button,
   EmptyState,
   InlineAlert,
-  LoadingState,
-  PageHeader,
-  SectionCard,
+  Tabs,
 } from "../ui";
 
 export interface ContentWorkspacePageProps {
   scope: ContentScope;
   onSelectScope: (scope: ContentScope) => void;
 }
+
+const SCOPE_OPTIONS: Array<{ id: ContentScope; label: string }> = [
+  { id: "shared", label: "Compartilhado & Listo" },
+  ...ACCOUNT_ROLES.map((role) => ({ id: role, label: ROLE_LABELS[role] })),
+];
 
 function assetsByOrigin(
   assets: WorkspaceMediaAsset[],
@@ -112,29 +116,57 @@ export function ContentWorkspacePage({
       onClick={() => onSelectScope("shared")}
     >
       <Pencil className="h-3.5 w-3.5" />
-      Editar em Compartilhado
+      Editar compartilhado
     </Button>
   ) : undefined;
 
-  const header = isShared ? (
-    <PageHeader
-      title="Compartilhado & Listo"
-      description="Conteúdo, mídias randoms e marca Listo compartilhados entre todos os tipos."
-    />
-  ) : (
-    <PageHeader
-      title={ROLE_LABELS[scope]}
-      description={`Conteúdo, mídias e combinações específicos de ${ROLE_LABELS[scope]}.`}
-      actions={editSharedButton}
-    />
-  );
-
   return (
     <div
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-2.5"
       data-testid={`content-workspace-${scope}`}
     >
-      {header}
+      <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <Tabs
+              variant="pills"
+              ariaLabel="Selecionar tipo de conteúdo"
+              value={scope}
+              onChange={(id) => onSelectScope(id as ContentScope)}
+              items={SCOPE_OPTIONS}
+            />
+          </div>
+          {editSharedButton && (
+            <div className="flex flex-none items-center gap-2">
+              {editSharedButton}
+            </div>
+          )}
+        </div>
+
+        {!isShared && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+            <Users className="h-3 w-3 flex-none text-slate-400" />
+            {loading ? (
+              <span>Carregando contas...</span>
+            ) : accounts.length === 0 ? (
+              <span>Nenhuma conta deste tipo</span>
+            ) : (
+              accounts.map((account) => (
+                <span
+                  key={account.id}
+                  title={account.persona}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-600"
+                >
+                  @{account.id}
+                  <Badge tone={account.enabled ? "emerald" : "neutral"}>
+                    {account.enabled ? "Ativa" : "Inativa"}
+                  </Badge>
+                </span>
+              ))
+            )}
+          </div>
+        )}
+      </div>
 
       {workspaceQuery.isError && !workspace && (
         <InlineAlert tone="error">
@@ -142,7 +174,7 @@ export function ContentWorkspacePage({
             <span>
               {workspaceQuery.error instanceof Error
                 ? workspaceQuery.error.message
-                : "Erro ao carregar o workspace de conteúdo."}
+                : "Erro ao carregar o conteúdo."}
             </span>
             <Button
               variant="outline"
@@ -155,88 +187,55 @@ export function ContentWorkspacePage({
         </InlineAlert>
       )}
 
-      {!isShared && (
-        <SectionCard
-          title={`Contas do tipo (${accounts.length})`}
-          description="Contas deste tipo que utilizam o conteúdo configurado abaixo."
-          icon={<Users className="h-4 w-4" />}
-        >
-          {loading ? (
-            <LoadingState label="Carregando contas..." className="py-4" />
-          ) : accounts.length === 0 ? (
-            <EmptyState
-              title="Nenhuma conta deste tipo"
-              description="Cadastre ou importe contas nas Configurações de Contas para vinculá-las a este tipo."
-            />
-          ) : (
-            <ul className="flex flex-wrap gap-2">
-              {accounts.map((account) => (
-                <li
-                  key={account.id}
-                  title={account.persona}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs"
-                >
-                  <span className="font-semibold text-slate-800">
-                    @{account.id}
-                  </span>
-                  {account.display_name && (
-                    <span className="text-slate-500">
-                      {account.display_name}
-                    </span>
-                  )}
-                  <Badge tone={account.enabled ? "emerald" : "neutral"}>
-                    {account.enabled ? "Ativa" : "Inativa"}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionCard>
-      )}
-
-      {isShared ? (
+      {loading && !workspace ? (
+        <EmptyState
+          title="Carregando conteúdo"
+          description="Buscando imagens, arquétipos e baits do escopo selecionado."
+        />
+      ) : isShared ? (
         <>
-          <MediaLibraryPanel
-            key={workspacePanelKey("shared", "media")}
-            title="Mídias Compartilhadas"
-            description="Imagens random compartilhadas exibidas em todos os tipos."
-            scope="shared"
-            categories={["random"]}
-            itemsByCategory={{ random: randomOwnAssets }}
-            loading={loading}
-            onChanged={handleMediaChanged}
-          />
-          <MediaLibraryPanel
-            key={workspacePanelKey("listo", "media")}
-            title="Mídias Listo"
-            description="Imagens da marca Listo usadas no slide final dos carrosséis."
-            scope="listo"
-            categories={["listo"]}
-            itemsByCategory={{ listo: listoAssets }}
-            loading={loading}
-            onChanged={handleMediaChanged}
-          />
-          <ArchetypePanel
-            key={workspacePanelKey("shared", "archetypes")}
-            scope="shared"
-            items={archetypes}
-            loading={loading}
-            onSave={handleSave}
-          />
-          <BaitsPanel
-            key={workspacePanelKey("shared", "baits")}
-            scope="shared"
-            items={baits}
-            loading={loading}
-            onSave={handleSave}
-          />
+          <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+            <MediaLibraryPanel
+              key={workspacePanelKey("shared", "media")}
+              title="Imagens compartilhadas"
+              scope="shared"
+              categories={["random"]}
+              itemsByCategory={{ random: randomOwnAssets }}
+              loading={loading}
+              onChanged={handleMediaChanged}
+            />
+            <MediaLibraryPanel
+              key={workspacePanelKey("listo", "media")}
+              title="Imagens Listo"
+              scope="listo"
+              categories={["listo"]}
+              itemsByCategory={{ listo: listoAssets }}
+              loading={loading}
+              onChanged={handleMediaChanged}
+            />
+          </div>
+          <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+            <ArchetypePanel
+              key={workspacePanelKey("shared", "archetypes")}
+              scope="shared"
+              items={archetypes}
+              loading={loading}
+              onSave={handleSave}
+            />
+            <BaitsPanel
+              key={workspacePanelKey("shared", "baits")}
+              scope="shared"
+              items={baits}
+              loading={loading}
+              onSave={handleSave}
+            />
+          </div>
         </>
       ) : (
         <>
           <MediaLibraryPanel
             key={workspacePanelKey(scope, "media")}
-            title={`Mídias — ${ROLE_LABELS[scope]}`}
-            description="Capas e imagens random específicas deste tipo. As imagens compartilhadas aparecem somente leitura."
+            title="Imagens"
             scope={scope}
             categories={["cover", "random"]}
             itemsByCategory={{
@@ -247,24 +246,26 @@ export function ContentWorkspacePage({
             loading={loading}
             onChanged={handleMediaChanged}
           />
-          <ArchetypePanel
-            key={workspacePanelKey(scope, "archetypes")}
-            scope={scope}
-            items={ownArchetypes}
-            sharedItems={sharedArchetypes}
-            loading={loading}
-            onSave={handleSave}
-            onEditShared={() => onSelectScope("shared")}
-          />
-          <BaitsPanel
-            key={workspacePanelKey(scope, "baits")}
-            scope={scope}
-            items={ownBaits}
-            sharedItems={sharedBaits}
-            loading={loading}
-            onSave={handleSave}
-            onEditShared={() => onSelectScope("shared")}
-          />
+          <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+            <ArchetypePanel
+              key={workspacePanelKey(scope, "archetypes")}
+              scope={scope}
+              items={ownArchetypes}
+              sharedItems={sharedArchetypes}
+              loading={loading}
+              onSave={handleSave}
+              onEditShared={() => onSelectScope("shared")}
+            />
+            <BaitsPanel
+              key={workspacePanelKey(scope, "baits")}
+              scope={scope}
+              items={ownBaits}
+              sharedItems={sharedBaits}
+              loading={loading}
+              onSave={handleSave}
+              onEditShared={() => onSelectScope("shared")}
+            />
+          </div>
           {workspace && <CombinationPreview workspace={workspace} />}
         </>
       )}
