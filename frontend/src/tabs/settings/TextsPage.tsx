@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../context";
 import {
   CONTENT_SCOPES,
@@ -11,6 +12,7 @@ import {
   type BaitInputItem,
 } from "../../types";
 import { getArchetypes, putArchetypes, getBaits, putBaits } from "../../api";
+import { queryKeys } from "../../queries";
 import { ArrowDown, ArrowUp, FileText, Trash2 } from "lucide-react";
 import {
   Badge,
@@ -182,6 +184,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
 
 export function TextsPage(): React.JSX.Element {
   const { selectedAccountId, selectedAccount } = useAccount();
+  const queryClient = useQueryClient();
 
   const [activeScope, setActiveScope] = useState<ContentScope>(() =>
     resolveDefaultScope(selectedAccountId, selectedAccount)
@@ -193,13 +196,11 @@ export function TextsPage(): React.JSX.Element {
 
   const [archetypes, setArchetypes] = useState<Archetype[]>([]);
   const [newArchetypeTitle, setNewArchetypeTitle] = useState("");
-  const [loadingArchetypes, setLoadingArchetypes] = useState(false);
   const [savingArchetypes, setSavingArchetypes] = useState(false);
   const [archetypesDirty, setArchetypesDirty] = useState(false);
 
   const [baits, setBaits] = useState<Bait[]>([]);
   const [newBaitBody, setNewBaitBody] = useState("");
-  const [loadingBaits, setLoadingBaits] = useState(false);
   const [savingBaits, setSavingBaits] = useState(false);
   const [baitsDirty, setBaitsDirty] = useState(false);
 
@@ -208,35 +209,49 @@ export function TextsPage(): React.JSX.Element {
     message: string;
   } | null>(null);
 
-  const loadData = useCallback(async (scope: ContentScope) => {
-    setLoadingArchetypes(true);
-    setLoadingBaits(true);
-    setArchetypesDirty(false);
-    setBaitsDirty(false);
-    try {
-      const [loadedArchetypes, loadedBaits] = await Promise.all([
-        getArchetypes(scope),
-        getBaits(scope),
-      ]);
-      setArchetypes(loadedArchetypes);
-      setBaits(loadedBaits);
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Erro ao carregar dados da biblioteca de textos",
-      });
-    } finally {
-      setLoadingArchetypes(false);
-      setLoadingBaits(false);
-    }
-  }, []);
+  const archetypesQuery = useQuery({
+    queryKey: queryKeys.archetypes(activeScope),
+    queryFn: () => getArchetypes(activeScope),
+  });
+
+  const baitsQuery = useQuery({
+    queryKey: queryKeys.baits(activeScope),
+    queryFn: () => getBaits(activeScope),
+  });
+
+  const loadingArchetypes = archetypesQuery.isPending;
+  const loadingBaits = baitsQuery.isPending;
 
   useEffect(() => {
-    void loadData(activeScope);
-  }, [activeScope, loadData]);
+    setArchetypesDirty(false);
+    setBaitsDirty(false);
+  }, [activeScope]);
+
+  useEffect(() => {
+    if (archetypesQuery.data !== undefined) {
+      setArchetypes(archetypesQuery.data);
+      setArchetypesDirty(false);
+    }
+  }, [archetypesQuery.data]);
+
+  useEffect(() => {
+    if (baitsQuery.data !== undefined) {
+      setBaits(baitsQuery.data);
+      setBaitsDirty(false);
+    }
+  }, [baitsQuery.data]);
+
+  useEffect(() => {
+    const queryError = archetypesQuery.error ?? baitsQuery.error;
+    if (!queryError) return;
+    setFeedback({
+      type: "error",
+      message:
+        queryError instanceof Error
+          ? queryError.message
+          : "Erro ao carregar dados da biblioteca de textos",
+    });
+  }, [archetypesQuery.error, baitsQuery.error]);
 
   const handleAddArchetype = (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,6 +317,9 @@ export function TextsPage(): React.JSX.Element {
       const saved = await putArchetypes(activeScope, items);
       setArchetypes(saved);
       setArchetypesDirty(false);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.archetypes(activeScope),
+      });
       setFeedback({
         type: "success",
         message: `Arquétipos do escopo "${SCOPE_LABELS[activeScope]}" salvos com sucesso!`,
@@ -382,6 +400,9 @@ export function TextsPage(): React.JSX.Element {
       const saved = await putBaits(activeScope, items);
       setBaits(saved);
       setBaitsDirty(false);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.baits(activeScope),
+      });
       setFeedback({
         type: "success",
         message: `Ganchos do escopo "${SCOPE_LABELS[activeScope]}" salvos com sucesso!`,
