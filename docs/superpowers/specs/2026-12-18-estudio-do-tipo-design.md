@@ -1,7 +1,7 @@
 # Design: Estúdio do Tipo, Biblioteca e Contadores
 
 **Data:** 2026-12-18
-**Status:** Proposto para aprovação
+**Status:** Substituído por `2026-12-18-tipos-conteudo-e-banco-simplificado-design.md` (mantido como histórico)
 
 ## Intenção & Porquê
 
