@@ -11,15 +11,21 @@ import {
   getDispatchEvents,
 } from "../dispatch/service.js";
 import type { DispatchResult } from "../dispatch/schemas.js";
-import { ensureDailyPlan, resolvePlannedChannel } from "./planner.js";
+import {
+  loadDailyPlan,
+  resolveAutoDispatchEnabled,
+  resolvePlannedChannel,
+} from "./planner.js";
 import { localDateString } from "./time.js";
 import { resolveAutomationTimezone } from "./windows.js";
 import {
   claimNextSlot,
   expireAwaitingApprovalSlots,
+  expirePendingSlots,
   failStaleRunningSlots,
+  handleSlotRetry,
   updateSlot,
-  type AutoPostSlot,
+  type RoutineSlot,
   type SlotChannel,
 } from "./slots.js";
 import {
@@ -76,41 +82,11 @@ export function resetTickerBusy(): void {
   tickerBusy = false;
 }
 
-async function handleRetry(
-  slot: AutoPostSlot,
-  errorMessage: string,
-  now: Date,
-  pool: Pool
-): Promise<void> {
-  const retryTime = new Date(now.getTime() + 5 * 60 * 1000);
-  if (slot.attempts < 2 && retryTime.getTime() < slot.window_end.getTime()) {
-    await updateSlot(
-      slot.id,
-      {
-        status: "pending",
-        scheduled_at: retryTime,
-        last_error: errorMessage,
-      },
-      pool
-    );
-  } else {
-    await updateSlot(
-      slot.id,
-      {
-        status: "failed",
-        last_error: errorMessage,
-        finished_at: now,
-      },
-      pool
-    );
-  }
-}
-
 /**
  * Executes a single claimed slot according to spec §5.4.
  */
 export async function executeSlot(
-  slot: AutoPostSlot,
+  slot: RoutineSlot,
   options: RunAutomationTickOptions & { pool: Pool; now: Date }
 ): Promise<void> {
   const pool = options.pool;
@@ -147,7 +123,6 @@ export async function executeSlot(
     await updateSlot(
       slot.id,
       {
-        channel: "social",
         status: "skipped",
         last_error: "provider não suportado nesta fase",
         finished_at: now,
@@ -155,10 +130,6 @@ export async function executeSlot(
       pool
     );
     return;
-  }
-
-  if (slot.channel !== channel) {
-    await updateSlot(slot.id, { channel }, pool);
   }
 
   // 3. If slot.run_id exists, inspect run
@@ -177,7 +148,6 @@ export async function executeSlot(
         await updateSlot(
           slot.id,
           {
-            channel,
             status: "done",
             finished_at: now,
           },
@@ -190,7 +160,6 @@ export async function executeSlot(
         await updateSlot(
           slot.id,
           {
-            channel,
             status: "skipped",
             last_error: "carrossel já publicado",
             finished_at: now,
@@ -221,11 +190,7 @@ export async function executeSlot(
 
     try {
       run = await generateFn({ accountId: slot.account_id, pool, now });
-      await pool.query(
-        `UPDATE carousel_runs SET auto_post_slot_id = $1 WHERE id = $2`,
-        [slot.id, run.id]
-      );
-      await updateSlot(slot.id, { channel, run_id: run.id }, pool);
+      await updateSlot(slot.id, { run_id: run.id }, pool);
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
       await notifyFn(
@@ -233,7 +198,7 @@ export async function executeSlot(
         { account: account.id, reason: errorMsg },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
       return;
     }
 
@@ -280,7 +245,6 @@ export async function executeSlot(
       await updateSlot(
         slot.id,
         {
-          channel: "telegram",
           status: "done",
           finished_at: now,
         },
@@ -307,7 +271,7 @@ export async function executeSlot(
         },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
   }
@@ -342,7 +306,6 @@ export async function executeSlot(
       await updateSlot(
         slot.id,
         {
-          channel: "zernio",
           status: "done",
           finished_at: now,
         },
@@ -369,7 +332,7 @@ export async function executeSlot(
         },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
   }
@@ -384,21 +347,25 @@ export async function runAutomationTick(
   const pool = options.pool || getPool();
   const now = options.now || new Date();
 
-  // 1. If auto_dispatch_enabled is false -> ensureDailyPlan and return { ran: false }
+  // 1. If auto_dispatch_enabled is false -> expire approvals/pending and return { ran: false }
   const autoDispatchSetting = await getSetting<boolean>(
     "auto_dispatch_enabled",
     pool
   );
-  if (autoDispatchSetting !== true) {
+  if (
+    !resolveAutoDispatchEnabled({
+      auto_dispatch_enabled: autoDispatchSetting,
+    })
+  ) {
     await expireAwaitingApprovalSlots({ now }, pool);
-    await ensureDailyPlan({ pool, now });
+    await expirePendingSlots({ now }, pool);
     return { ran: false };
   }
 
-  // 2. If tickerBusy or getJobStatus().busy -> run expiry & daily plan maintenance, then return { ran: false, reason: "busy" }
+  // 2. If tickerBusy or getJobStatus().busy -> run expiry, then return { ran: false, reason: "busy" }
   if (tickerBusy || getJobStatus().busy) {
     await expireAwaitingApprovalSlots({ now }, pool);
-    await ensureDailyPlan({ pool, now });
+    await expirePendingSlots({ now }, pool);
     return { ran: false, reason: "busy" };
   }
 
@@ -414,16 +381,19 @@ export async function runAutomationTick(
       pool
     );
     await expireAwaitingApprovalSlots({ now }, pool);
+    await expirePendingSlots({ now }, pool);
 
     // 4. withJobLock
     return await withJobLock(async () => {
-      await ensureDailyPlan({ pool, now });
-
       const allSettings = await getAllSettings(pool);
       const tz = resolveAutomationTimezone(allSettings);
       const slotDate = localDateString(now, tz);
 
-      const slot = await claimNextSlot({ now, slotDate }, pool);
+      const dailyPlan = await loadDailyPlan({ date: slotDate, pool, now });
+      const slot = await claimNextSlot(
+        { now, plan: dailyPlan.slots, slotDate },
+        pool
+      );
       if (!slot) {
         return { ran: false };
       }
@@ -432,7 +402,7 @@ export async function runAutomationTick(
         await executeSlot(slot, { ...options, pool, now });
       } catch (err: any) {
         const errorMsg = err?.message || String(err);
-        await handleRetry(slot, errorMsg, now, pool).catch(() => {});
+        await handleSlotRetry(slot, errorMsg, now, pool).catch(() => {});
       }
       return { ran: true };
     });

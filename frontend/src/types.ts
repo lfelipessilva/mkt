@@ -282,7 +282,6 @@ export interface CarouselRunTikTokPost {
 export interface CarouselRun {
   id: string;
   job_id?: string | null;
-  auto_post_slot_id?: string | null;
   account_id: string;
   account_role?: AccountRole;
   archetype_title: string;

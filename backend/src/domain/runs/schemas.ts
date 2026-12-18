@@ -36,7 +36,6 @@ export const CarouselRunTikTokPostSchema = z.object({
 export const CarouselRunSchema = z.object({
   id: z.string().uuid(),
   job_id: z.string().uuid().nullable().optional(),
-  auto_post_slot_id: z.string().uuid().nullable().optional(),
   account_id: z.string().min(1),
   account_role: AccountRoleSchema,
   archetype_title: z.string().min(1),

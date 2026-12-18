@@ -33,7 +33,7 @@ describe("Task 9: Read model buffer_dispatched_at (spec §5.8)", { timeout: 6000
     await pool.query("DELETE FROM dispatch_events");
     await pool.query("DELETE FROM carousel_slides");
     await pool.query("DELETE FROM carousel_runs");
-    await pool.query("DELETE FROM auto_post_slots");
+    await pool.query("DELETE FROM routine_slots");
     await pool.query("DELETE FROM accounts");
   });
 
@@ -187,47 +187,4 @@ describe("Task 9: Read model buffer_dispatched_at (spec §5.8)", { timeout: 6000
     assert.equal(list[0].buffer_dispatched_at.toISOString(), latestSent.toISOString());
   });
 
-  it("maps auto_post_slot_id if present on carousel_runs", async () => {
-    await upsertAccount(
-      {
-        id: "acc_test",
-        role: "single_woman",
-        enabled: true,
-      },
-      pool
-    );
-
-    const created = await createCarouselRun(
-      {
-        account_id: "acc_test",
-        account_role: "single_woman",
-        archetype_title: "Test Archetype",
-        legenda: "Legenda teste",
-        status: "generated",
-      },
-      pool
-    );
-
-    const slotResult = await pool.query(
-      `INSERT INTO auto_post_slots (
-        slot_date, window_id, account_id, channel, scheduled_at, window_end, status
-       ) VALUES (
-        '2026-11-16', 'morning', 'acc_test', 'zernio', NOW(), NOW() + interval '1 hour', 'pending'
-       ) RETURNING id`
-    );
-    const slotId = slotResult.rows[0].id;
-
-    await pool.query(
-      "UPDATE carousel_runs SET auto_post_slot_id = $1 WHERE id = $2",
-      [slotId, created.id]
-    );
-
-    const run = await getCarouselRun(created.id, pool);
-    assert.ok(run);
-    assert.equal(run.auto_post_slot_id, slotId);
-
-    const list = await listCarouselRuns({ accountId: "acc_test" }, pool);
-    assert.equal(list.length, 1);
-    assert.equal(list[0].auto_post_slot_id, slotId);
-  });
 });
