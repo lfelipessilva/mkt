@@ -34,8 +34,7 @@ export function CombinationPreview({
 
   return (
     <SectionCard
-      className="p-3"
-      contentClassName="mt-2"
+      padding="sm"
       title={
         <span className="inline-flex items-center gap-1.5 text-sm">
           <Sparkles className="h-3.5 w-3.5 text-blue-600" />

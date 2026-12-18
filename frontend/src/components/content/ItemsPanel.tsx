@@ -172,8 +172,7 @@ export function ItemsPanel({
 
   return (
     <SectionCard
-      className="p-3"
-      contentClassName="mt-2"
+      padding="sm"
       title={
         <span className="inline-flex items-center gap-1.5 text-sm">
           {title}
@@ -212,10 +211,10 @@ export function ItemsPanel({
           </InlineAlert>
         )}
 
-        <form onSubmit={handleAdd} className="flex gap-1.5">
+        <form onSubmit={handleAdd} className="flex items-center gap-1.5">
           <Input
             type="text"
-            className="h-8 text-xs"
+            className="h-8 min-w-0 flex-1 text-xs"
             placeholder={placeholder}
             value={newText}
             onChange={(e) => setNewText(e.target.value)}
@@ -225,7 +224,7 @@ export function ItemsPanel({
             type="submit"
             variant="outline"
             size="sm"
-            className="h-8 flex-none px-2 text-xs"
+            className="h-8 flex-none whitespace-nowrap px-2.5 text-xs"
             disabled={!newText.trim() || disabled}
           >
             + Adicionar
