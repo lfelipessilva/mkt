@@ -19,6 +19,9 @@ export const queryKeys = {
 
 export const GALLERY_PAGE_SIZE = 30;
 
+// Offset pagination can duplicate or skip runs when new runs are generated
+// concurrently or when created_at ties shift page boundaries; it is kept for
+// the current API contract and relies on stable ordering in the backend.
 export function galleryRunsQueryOptions(accountId: string, status: string) {
   return infiniteQueryOptions({
     queryKey: queryKeys.galleryRuns(accountId, status),

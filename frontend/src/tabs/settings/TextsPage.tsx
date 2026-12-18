@@ -37,6 +37,7 @@ interface TextListPanelProps<T extends { id: string; active: boolean }> {
   onAdd: (e: React.FormEvent) => void;
   items: T[];
   loading: boolean;
+  disabled?: boolean;
   saving: boolean;
   dirty: boolean;
   loadingMessage: string;
@@ -59,6 +60,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
   onAdd,
   items,
   loading,
+  disabled = false,
   saving,
   dirty,
   loadingMessage,
@@ -81,7 +83,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
             variant="primary"
             size="sm"
             onClick={onSave}
-            disabled={saving || !dirty}
+            disabled={saving || !dirty || disabled}
             isLoading={saving}
           >
             {saving ? "Salvando..." : saveLabel}
@@ -96,13 +98,13 @@ function TextListPanel<T extends { id: string; active: boolean }>({
             placeholder={placeholder}
             value={newValue}
             onChange={(e) => onNewValueChange(e.target.value)}
-            disabled={loading || saving}
+            disabled={loading || saving || disabled}
           />
           <Button
             type="submit"
             variant="outline"
             size="md"
-            disabled={!newValue.trim() || saving}
+            disabled={!newValue.trim() || saving || disabled}
           >
             + Adicionar
           </Button>
@@ -130,13 +132,14 @@ function TextListPanel<T extends { id: string; active: boolean }>({
                   className="h-8 flex-1 border-transparent bg-transparent px-2 shadow-none focus:border-blue-500 focus:bg-white"
                   value={getValue(item)}
                   onChange={(e) => onUpdate(index, e.target.value)}
+                  disabled={disabled || saving}
                 />
                 <div className="flex flex-none items-center gap-0.5">
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     title="Mover para cima"
-                    disabled={index === 0}
+                    disabled={disabled || saving || index === 0}
                     onClick={() => onMove(index, "up")}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
@@ -145,7 +148,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
                     variant="ghost"
                     size="icon-sm"
                     title="Mover para baixo"
-                    disabled={index === items.length - 1}
+                    disabled={disabled || saving || index === items.length - 1}
                     onClick={() => onMove(index, "down")}
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
@@ -158,6 +161,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
                         ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                         : "bg-slate-200 text-slate-500 hover:bg-slate-300"
                     )}
+                    disabled={disabled || saving}
                     onClick={() => onToggle(index)}
                     title="Alternar ativo/inativo"
                   >
@@ -168,6 +172,7 @@ function TextListPanel<T extends { id: string; active: boolean }>({
                     size="icon-sm"
                     className="text-red-500 hover:bg-red-50 hover:text-red-600"
                     title="Remover"
+                    disabled={disabled || saving}
                     onClick={() => onRemove(index)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -194,15 +199,23 @@ export function TextsPage(): React.JSX.Element {
     setActiveScope(resolveDefaultScope(selectedAccountId, selectedAccount));
   }, [selectedAccountId, selectedAccount]);
 
-  const [archetypes, setArchetypes] = useState<Archetype[]>([]);
+  // Local drafts are tagged with the scope they belong to so switching scope
+  // never renders or saves untagged data from another scope. Server data is
+  // used directly while there is no draft, and refetches only update the view
+  // when the draft is not dirty (dirty edits are preserved).
+  interface TextDraft<T> {
+    scope: ContentScope;
+    items: T[];
+    dirty: boolean;
+  }
+
+  const [archetypesDraft, setArchetypesDraft] = useState<TextDraft<Archetype> | null>(null);
   const [newArchetypeTitle, setNewArchetypeTitle] = useState("");
   const [savingArchetypes, setSavingArchetypes] = useState(false);
-  const [archetypesDirty, setArchetypesDirty] = useState(false);
 
-  const [baits, setBaits] = useState<Bait[]>([]);
+  const [baitsDraft, setBaitsDraft] = useState<TextDraft<Bait> | null>(null);
   const [newBaitBody, setNewBaitBody] = useState("");
   const [savingBaits, setSavingBaits] = useState(false);
-  const [baitsDirty, setBaitsDirty] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -221,25 +234,25 @@ export function TextsPage(): React.JSX.Element {
 
   const loadingArchetypes = archetypesQuery.isPending;
   const loadingBaits = baitsQuery.isPending;
+  const archetypesLoadFailed = archetypesQuery.isError && archetypesQuery.data === undefined;
+  const baitsLoadFailed = baitsQuery.isError && baitsQuery.data === undefined;
+
+  const archetypesCurrentDraft =
+    archetypesDraft && archetypesDraft.scope === activeScope ? archetypesDraft : null;
+  const baitsCurrentDraft =
+    baitsDraft && baitsDraft.scope === activeScope ? baitsDraft : null;
+
+  const archetypes = archetypesCurrentDraft?.items ?? archetypesQuery.data ?? [];
+  const baits = baitsCurrentDraft?.items ?? baitsQuery.data ?? [];
+  const archetypesDirty = archetypesCurrentDraft?.dirty ?? false;
+  const baitsDirty = baitsCurrentDraft?.dirty ?? false;
 
   useEffect(() => {
-    setArchetypesDirty(false);
-    setBaitsDirty(false);
+    setArchetypesDraft(null);
+    setBaitsDraft(null);
+    setNewArchetypeTitle("");
+    setNewBaitBody("");
   }, [activeScope]);
-
-  useEffect(() => {
-    if (archetypesQuery.data !== undefined) {
-      setArchetypes(archetypesQuery.data);
-      setArchetypesDirty(false);
-    }
-  }, [archetypesQuery.data]);
-
-  useEffect(() => {
-    if (baitsQuery.data !== undefined) {
-      setBaits(baitsQuery.data);
-      setBaitsDirty(false);
-    }
-  }, [baitsQuery.data]);
 
   useEffect(() => {
     const queryError = archetypesQuery.error ?? baitsQuery.error;
@@ -252,6 +265,10 @@ export function TextsPage(): React.JSX.Element {
           : "Erro ao carregar dados da biblioteca de textos",
     });
   }, [archetypesQuery.error, baitsQuery.error]);
+
+  const setArchetypeItems = (items: Archetype[]) => {
+    setArchetypesDraft({ scope: activeScope, items, dirty: true });
+  };
 
   const handleAddArchetype = (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,29 +283,24 @@ export function TextsPage(): React.JSX.Element {
       active: true,
     };
 
-    setArchetypes([...archetypes, newItem]);
+    setArchetypeItems([...archetypes, newItem]);
     setNewArchetypeTitle("");
-    setArchetypesDirty(true);
   };
 
   const handleUpdateArchetypeTitle = (index: number, title: string) => {
     const updated = [...archetypes];
     updated[index] = { ...updated[index], title };
-    setArchetypes(updated);
-    setArchetypesDirty(true);
+    setArchetypeItems(updated);
   };
 
   const handleToggleArchetypeActive = (index: number) => {
     const updated = [...archetypes];
     updated[index] = { ...updated[index], active: !updated[index].active };
-    setArchetypes(updated);
-    setArchetypesDirty(true);
+    setArchetypeItems(updated);
   };
 
   const handleRemoveArchetype = (index: number) => {
-    const updated = archetypes.filter((_, i) => i !== index);
-    setArchetypes(updated);
-    setArchetypesDirty(true);
+    setArchetypeItems(archetypes.filter((_, i) => i !== index));
   };
 
   const handleMoveArchetype = (index: number, direction: "up" | "down") => {
@@ -299,11 +311,11 @@ export function TextsPage(): React.JSX.Element {
     const [moved] = updated.splice(index, 1);
     updated.splice(targetIndex, 0, moved);
 
-    setArchetypes(updated);
-    setArchetypesDirty(true);
+    setArchetypeItems(updated);
   };
 
   const handleSaveArchetypes = async () => {
+    const scope = activeScope;
     setSavingArchetypes(true);
     setFeedback(null);
     try {
@@ -314,15 +326,17 @@ export function TextsPage(): React.JSX.Element {
         active: arch.active,
       }));
 
-      const saved = await putArchetypes(activeScope, items);
-      setArchetypes(saved);
-      setArchetypesDirty(false);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.archetypes(activeScope),
-      });
+      const saved = await putArchetypes(scope, items);
+      queryClient.setQueryData(queryKeys.archetypes(scope), saved);
+      setArchetypesDraft((prev) =>
+        prev && prev.scope === scope && prev.items === archetypes ? null : prev
+      );
       setFeedback({
         type: "success",
-        message: `Arquétipos do escopo "${SCOPE_LABELS[activeScope]}" salvos com sucesso!`,
+        message: `Arquétipos do escopo "${SCOPE_LABELS[scope]}" salvos com sucesso!`,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.archetypes(scope),
       });
     } catch (err) {
       setFeedback({
@@ -332,6 +346,10 @@ export function TextsPage(): React.JSX.Element {
     } finally {
       setSavingArchetypes(false);
     }
+  };
+
+  const setBaitItems = (items: Bait[]) => {
+    setBaitsDraft({ scope: activeScope, items, dirty: true });
   };
 
   const handleAddBait = (e: React.FormEvent) => {
@@ -348,29 +366,24 @@ export function TextsPage(): React.JSX.Element {
       active: true,
     };
 
-    setBaits([...baits, newItem]);
+    setBaitItems([...baits, newItem]);
     setNewBaitBody("");
-    setBaitsDirty(true);
   };
 
   const handleUpdateBaitBody = (index: number, body: string) => {
     const updated = [...baits];
     updated[index] = { ...updated[index], body };
-    setBaits(updated);
-    setBaitsDirty(true);
+    setBaitItems(updated);
   };
 
   const handleToggleBaitActive = (index: number) => {
     const updated = [...baits];
     updated[index] = { ...updated[index], active: !updated[index].active };
-    setBaits(updated);
-    setBaitsDirty(true);
+    setBaitItems(updated);
   };
 
   const handleRemoveBait = (index: number) => {
-    const updated = baits.filter((_, i) => i !== index);
-    setBaits(updated);
-    setBaitsDirty(true);
+    setBaitItems(baits.filter((_, i) => i !== index));
   };
 
   const handleMoveBait = (index: number, direction: "up" | "down") => {
@@ -381,11 +394,11 @@ export function TextsPage(): React.JSX.Element {
     const [moved] = updated.splice(index, 1);
     updated.splice(targetIndex, 0, moved);
 
-    setBaits(updated);
-    setBaitsDirty(true);
+    setBaitItems(updated);
   };
 
   const handleSaveBaits = async () => {
+    const scope = activeScope;
     setSavingBaits(true);
     setFeedback(null);
     try {
@@ -397,15 +410,17 @@ export function TextsPage(): React.JSX.Element {
         active: b.active,
       }));
 
-      const saved = await putBaits(activeScope, items);
-      setBaits(saved);
-      setBaitsDirty(false);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.baits(activeScope),
-      });
+      const saved = await putBaits(scope, items);
+      queryClient.setQueryData(queryKeys.baits(scope), saved);
+      setBaitsDraft((prev) =>
+        prev && prev.scope === scope && prev.items === baits ? null : prev
+      );
       setFeedback({
         type: "success",
-        message: `Ganchos do escopo "${SCOPE_LABELS[activeScope]}" salvos com sucesso!`,
+        message: `Ganchos do escopo "${SCOPE_LABELS[scope]}" salvos com sucesso!`,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.baits(scope),
       });
     } catch (err) {
       setFeedback({
@@ -459,6 +474,7 @@ export function TextsPage(): React.JSX.Element {
           onAdd={handleAddArchetype}
           items={archetypes}
           loading={loadingArchetypes}
+          disabled={archetypesLoadFailed}
           loadingMessage="Carregando arquétipos..."
           saving={savingArchetypes}
           dirty={archetypesDirty}
@@ -481,6 +497,7 @@ export function TextsPage(): React.JSX.Element {
           onAdd={handleAddBait}
           items={baits}
           loading={loadingBaits}
+          disabled={baitsLoadFailed}
           loadingMessage="Carregando ganchos..."
           saving={savingBaits}
           dirty={baitsDirty}
