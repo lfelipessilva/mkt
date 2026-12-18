@@ -77,16 +77,16 @@ function MetricTile({
 }: MetricTileProps): React.JSX.Element {
   return (
     <div
-      className="flex flex-col items-center gap-0.5 px-1 py-2 text-center"
+      className="flex flex-col items-center gap-0 px-0.5 py-1 text-center"
       title={label}
     >
       <span className={cn("flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide", tone)}>
         {icon}
       </span>
-      <span className="font-mono text-sm font-bold leading-tight text-slate-800">
+      <span className="font-mono text-xs font-bold leading-tight text-slate-800">
         {formatNumber(value)}
       </span>
-      <span className="text-[9px] uppercase tracking-wide text-slate-400">
+      <span className="text-[8px] uppercase tracking-wide text-slate-400">
         {label}
       </span>
     </div>
@@ -122,12 +122,12 @@ export function PerformanceCard({
   return (
     <>
       <article
-        className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+        className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
         data-testid={`performance-card-${item.id}`}
       >
         <div
           className={cn(
-            "group relative h-[200px] flex-none overflow-hidden bg-slate-100",
+            "group relative h-28 flex-none overflow-hidden bg-slate-100",
             slides.length > 0 ? "cursor-pointer" : "cursor-default"
           )}
           onClick={() => {
@@ -152,15 +152,15 @@ export function PerformanceCard({
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-xs text-slate-400">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[10px] text-slate-400">
               <Layers className="h-5 w-5" />
               <span>Sem capa disponível</span>
             </div>
           )}
 
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-slate-900/30 via-transparent to-slate-900/70 p-2.5">
+          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-slate-900/30 via-transparent to-slate-900/70 p-2">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-slate-900/80 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+              <span className="inline-flex items-center gap-1 rounded border border-white/20 bg-slate-900/80 px-1.5 py-0 text-[9px] font-semibold text-white backdrop-blur">
                 <Layers className="h-3 w-3" />
                 {slides.length > 0
                   ? `${slides.length} ${slides.length === 1 ? "slide" : "slides"}`
@@ -177,30 +177,30 @@ export function PerformanceCard({
 
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-white">
+                <div className="truncate text-xs font-bold text-white">
                   @{item.account_id}
                 </div>
                 {displayName && (
-                  <div className="truncate text-[11px] text-white/80">
+                  <div className="truncate text-[10px] text-white/80">
                     {displayName}
                   </div>
                 )}
               </div>
-              <span className="flex-none rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-slate-700 backdrop-blur">
+              <span className="flex-none rounded bg-white/90 px-1.5 py-0 text-[9px] font-semibold text-slate-700 backdrop-blur">
                 {formatDate(item.published_at)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex flex-1 flex-col gap-2 p-2.5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-slate-900" title={title}>
+              <h3 className="truncate text-xs font-semibold text-slate-900" title={title}>
                 {title}
               </h3>
               {item.tema && item.archetype_title && (
-                <p className="truncate text-[11px] text-slate-500">
+                <p className="truncate text-[10px] text-slate-500">
                   {item.archetype_title}
                 </p>
               )}
@@ -217,7 +217,7 @@ export function PerformanceCard({
             )}
           </div>
 
-          <div className="grid grid-cols-5 divide-x divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+          <div className="grid grid-cols-5 divide-x divide-slate-100 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
             <MetricTile
               icon={<Eye className="h-3 w-3" />}
               label="Views"
@@ -250,7 +250,7 @@ export function PerformanceCard({
             />
           </div>
 
-          <div className="flex items-center justify-between rounded-lg bg-indigo-50/60 px-2.5 py-1.5 text-[11px]">
+          <div className="flex items-center justify-between rounded-md bg-indigo-50/60 px-2 py-1 text-[10px]">
             <span className="inline-flex items-center gap-1 font-semibold text-indigo-700">
               <Sparkles className="h-3 w-3" />
               Taxa de engajamento
@@ -261,18 +261,18 @@ export function PerformanceCard({
           </div>
 
           {item.legenda && (
-            <p className="whitespace-pre-wrap rounded-r-lg border-l-2 border-blue-500 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+            <p className="whitespace-pre-wrap rounded-r-md border-l-2 border-blue-500 bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-600">
               {item.legenda}
             </p>
           )}
 
           {item.metrics_note && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-800">
               <strong>Nota:</strong> {item.metrics_note}
             </p>
           )}
 
-          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[11px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[10px]">
             {item.external_post_id && (
               <>
                 <dt className="font-medium text-slate-400">ID Zernio:</dt>
@@ -313,7 +313,7 @@ export function PerformanceCard({
             )}
           </dl>
 
-          <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+          <div className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2">
             <Button
               variant="outline"
               size="sm"
@@ -328,7 +328,7 @@ export function PerformanceCard({
                 href={item.video_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900"
+                className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900"
                 title="Abrir no TikTok"
               >
                 Ver no TikTok ↗

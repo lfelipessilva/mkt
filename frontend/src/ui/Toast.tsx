@@ -16,9 +16,9 @@ const TONES: Record<ToastType, string> = {
 };
 
 const ICONS: Record<ToastType, React.ReactNode> = {
-  success: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
-  error: <AlertCircle className="h-4 w-4 text-red-600" />,
-  info: <Info className="h-4 w-4 text-blue-600" />,
+  success: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />,
+  error: <AlertCircle className="h-3.5 w-3.5 text-red-600" />,
+  info: <Info className="h-3.5 w-3.5 text-blue-600" />,
 };
 
 export interface ToastProps {
@@ -31,25 +31,25 @@ export function Toast({ toast, onClose }: ToastProps): React.JSX.Element | null 
 
   return (
     <div
-      className="pointer-events-none fixed right-4 top-4 z-[9999] w-full max-w-sm"
+      className="pointer-events-none fixed right-3 top-3 z-[9999] w-full max-w-xs"
       role="status"
       aria-live="polite"
     >
       <div
         className={cn(
-          "pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 shadow-lg",
+          "pointer-events-auto flex items-start gap-2 rounded-lg border px-3 py-2 shadow-lg",
           TONES[toast.type]
         )}
       >
         <span className="mt-0.5 flex-none">{ICONS[toast.type]}</span>
-        <p className="min-w-0 flex-1 text-sm font-medium">{toast.message}</p>
+        <p className="min-w-0 flex-1 text-xs font-medium">{toast.message}</p>
         <button
           type="button"
           onClick={onClose}
-          className="-mr-1 flex h-6 w-6 flex-none items-center justify-center rounded-md opacity-60 transition-opacity hover:opacity-100"
+          className="-mr-1 flex h-5 w-5 flex-none items-center justify-center rounded opacity-60 transition-opacity hover:opacity-100"
           aria-label="Fechar aviso"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-3 w-3" />
         </button>
       </div>
     </div>

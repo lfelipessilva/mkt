@@ -28,7 +28,7 @@ export function ScopeTabs({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:gap-4",
+        "flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-2 shadow-sm sm:flex-row sm:items-center sm:gap-3",
         className
       )}
     >

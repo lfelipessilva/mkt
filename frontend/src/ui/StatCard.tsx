@@ -30,7 +30,7 @@ export function StatCard({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 rounded-xl border bg-white p-4 shadow-sm",
+        "flex flex-col gap-1.5 rounded-lg border bg-white p-3 shadow-sm",
         highlight
           ? "border-blue-200 bg-gradient-to-br from-blue-50/80 to-white"
           : "border-slate-200",
@@ -38,13 +38,13 @@ export function StatCard({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
           {label}
         </span>
         {icon && (
           <span
             className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-lg",
+              "flex h-6 w-6 items-center justify-center rounded-md",
               TONES[tone]
             )}
           >
@@ -54,13 +54,13 @@ export function StatCard({
       </div>
       <span
         className={cn(
-          "text-2xl font-bold leading-none tracking-tight",
+          "text-xl font-bold leading-none tracking-tight",
           highlight ? "text-blue-900" : "text-slate-900"
         )}
       >
         {value}
       </span>
-      {hint && <span className="text-[11px] text-slate-500">{hint}</span>}
+      {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
     </div>
   );
 }

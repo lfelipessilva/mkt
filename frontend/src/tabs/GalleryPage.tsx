@@ -424,7 +424,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
   );
 
   return (
-    <div className="flex flex-col gap-5" data-testid="gallery-page">
+    <div className="flex flex-col gap-3" data-testid="gallery-page">
       <Toast toast={toast} onClose={dismissToast} />
 
       <PageHeader
@@ -450,7 +450,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
         }
       />
 
-      <Card className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between">
         <Tabs
           ariaLabel="Filtrar por status"
           value={statusFilter}
@@ -464,7 +464,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
           ]}
         />
 
-        <div className="relative w-full sm:w-80">
+        <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             type="text"
@@ -519,7 +519,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
           <h2 className="text-sm font-semibold text-slate-700">
             Carrossel referenciado
           </h2>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {renderRunCard(visiblePinnedRun, true)}
           </div>
         </section>
@@ -544,7 +544,7 @@ export function GalleryPage({ focusedRunId }: GalleryPageProps = {}): React.JSX.
         />
       )}
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {filteredRuns.map((run) =>
           renderRunCard(run, Boolean(focusedRunId && run.id === focusedRunId))
         )}

@@ -158,10 +158,10 @@ function AssetCard({
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent px-1.5 pb-1 pt-4">
-        <p className="truncate text-[10px] font-medium leading-tight text-white">
+        <p className="truncate text-[9px] font-medium leading-tight text-white">
           {asset.filename}
         </p>
-        <p className="truncate text-[9px] leading-tight text-white/75">
+        <p className="truncate text-[8px] leading-tight text-white/75">
           {asset.stats.uses} usos · {formatShortDate(asset.stats.last_used_at)}
         </p>
       </div>
@@ -399,16 +399,16 @@ export function MediaLibraryPanel({
     <SectionCard
       padding="sm"
       title={
-        <span className="inline-flex items-center gap-1.5 text-sm">
+        <span className="inline-flex items-center gap-1 text-xs">
           {title}
-          <span className="text-xs font-normal text-slate-400">
+          <span className="text-[10px] font-normal text-slate-400">
             ({assets.length})
           </span>
         </span>
       }
       icon={<FolderArchive className="h-3.5 w-3.5" />}
       actions={
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {categories.length > 1 && (
             <Tabs
               variant="pills"
@@ -445,7 +445,7 @@ export function MediaLibraryPanel({
         </div>
       }
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {feedback && (
           <InlineAlert
             tone={feedback.tone}
@@ -490,7 +490,7 @@ export function MediaLibraryPanel({
               </div>
 
               {filePreviews.length > 0 && (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex flex-wrap gap-2">
                     {filePreviews.map((preview, index) => (
                       <div
@@ -529,7 +529,7 @@ export function MediaLibraryPanel({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1">
                 <CheckboxField
                   label="Minificar (1080×1920)"
                   checked={compress}
@@ -586,7 +586,7 @@ export function MediaLibraryPanel({
             Nenhuma imagem em {title.toLowerCase()} / {CATEGORY_LABELS[category]}.
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
             {assets.map((asset) => (
               <AssetCard
                 key={asset.storage_path}
@@ -600,13 +600,13 @@ export function MediaLibraryPanel({
         )}
 
         {sharedAssets.length > 0 && (
-          <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs">
+          <details className="rounded-md border border-slate-200 bg-slate-50/70 p-1.5 text-[11px]">
             <summary className="flex cursor-pointer flex-wrap items-center gap-1.5 font-medium text-slate-600">
               <span>Compartilhadas em uso ({sharedAssets.length})</span>
               <Badge tone="purple">shared</Badge>
               <span className="font-normal text-slate-400">somente leitura</span>
             </summary>
-            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
               {sharedAssets.map((asset) => (
                 <AssetCard
                   key={`shared-${asset.id}`}

@@ -122,10 +122,10 @@ export function ContentWorkspacePage({
 
   return (
     <div
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-2.5"
       data-testid={`content-workspace-${scope}`}
     >
-      <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+      <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <Tabs

@@ -32,8 +32,8 @@ export function Tabs({
       aria-label={ariaLabel}
       className={cn(
         isPills
-          ? "flex flex-wrap items-center gap-2"
-          : "inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm",
+          ? "flex flex-wrap items-center gap-1"
+          : "inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm",
         className
       )}
     >
@@ -47,10 +47,10 @@ export function Tabs({
             aria-selected={isActive}
             onClick={() => onChange(item.id)}
             className={cn(
-              "inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
               isPills
-                ? "rounded-lg border px-3 py-1.5"
-                : "rounded-lg px-3 py-1.5",
+                ? "rounded-md border px-2 py-1"
+                : "rounded-md px-2 py-1",
               isPills
                 ? isActive
                   ? "border-blue-200 bg-blue-50 text-blue-700"

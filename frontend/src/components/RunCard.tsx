@@ -361,7 +361,7 @@ export function RunCard({
         id={`run-card-${run.id}`}
         className={cn(
           resolveRunCardClassName(run.status, isFocused),
-          "flex flex-col gap-2.5 rounded-xl border bg-white p-3 shadow-sm transition-shadow hover:shadow-md",
+          "flex flex-col gap-2 rounded-lg border bg-white p-2.5 shadow-sm transition-shadow hover:shadow-md",
           isFocused
             ? "border-blue-500 ring-2 ring-blue-500/25"
             : "border-slate-200"
@@ -369,7 +369,7 @@ export function RunCard({
         data-testid={`run-card-${run.id}`}
       >
         <div className="flex items-start gap-3">
-          <div className="w-[84px] flex-none sm:w-[96px]">
+          <div className="w-20 flex-none sm:w-[88px]">
             {coverSlide ? (
               <div
                 className="group relative aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
@@ -557,7 +557,7 @@ export function RunCard({
           <InlineAlert tone="success">{bufferSuccess}</InlineAlert>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 pt-2">
           {bufferState.visible && (
             <Button
               variant={bufferState.disabled ? "outline" : "primary"}

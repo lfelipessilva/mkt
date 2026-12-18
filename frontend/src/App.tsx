@@ -180,17 +180,17 @@ function ShellContent(): React.JSX.Element {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[60px] min-h-[60px] items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="flex h-11 min-h-11 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
+              className="flex h-7 w-7 flex-none items-center justify-center rounded-md border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Abrir menu"
             >
-              <Menu className="h-4 w-4" />
+              <Menu className="h-3.5 w-3.5" />
             </button>
-            <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
+            <h1 className="truncate text-sm font-semibold tracking-tight text-slate-900">
               {TAB_TITLES[currentTab]}
             </h1>
           </div>
@@ -198,7 +198,7 @@ function ShellContent(): React.JSX.Element {
           <div className="flex flex-none items-center">
             <span
               className={cn(
-                "inline-flex max-w-[52vw] items-center gap-1.5 truncate rounded-full border px-3 py-1 text-xs font-medium sm:max-w-none",
+                "inline-flex max-w-[52vw] items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-medium sm:max-w-none",
                 isPinned
                   ? "border-blue-200 bg-blue-50 font-semibold text-blue-700"
                   : "border-slate-200 bg-slate-100 text-slate-600"
@@ -209,7 +209,7 @@ function ShellContent(): React.JSX.Element {
                   : "Contexto: Todas as contas"
               }
             >
-              <Users className="h-3.5 w-3.5 flex-none" />
+              <Users className="h-3 w-3 flex-none" />
               <span className="truncate">
                 {isPinned
                   ? `@${selectedAccount?.id ?? selectedAccountId}${
@@ -223,7 +223,7 @@ function ShellContent(): React.JSX.Element {
 
         <main
           ref={mainRef}
-          className="flex-1 overflow-y-auto p-4 sm:p-6"
+          className="flex-1 overflow-y-auto p-3 sm:p-4"
           data-testid={`tab-content-${currentTab}`}
         >
           <Suspense fallback={<TabSkeleton />}>

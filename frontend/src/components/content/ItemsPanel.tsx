@@ -59,7 +59,7 @@ function ItemStats({
 }): React.JSX.Element | null {
   if (!stats) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 text-[10px] leading-tight text-slate-500">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0 px-1 text-[9px] leading-tight text-slate-500">
       <span>{stats.uses} usos</span>
       <span>última {formatShortDate(stats.last_used_at)}</span>
       {stats.published_count > 0 && <span>{stats.published_count} pub.</span>}
@@ -174,9 +174,9 @@ export function ItemsPanel({
     <SectionCard
       padding="sm"
       title={
-        <span className="inline-flex items-center gap-1.5 text-sm">
+        <span className="inline-flex items-center gap-1 text-xs">
           {title}
-          <span className="text-xs font-normal text-slate-400">
+          <span className="text-[10px] font-normal text-slate-400">
             ({editableItems.length})
           </span>
           {dirty && <Badge tone="amber">não salvo</Badge>}
@@ -201,7 +201,7 @@ export function ItemsPanel({
         </Button>
       }
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {feedback && (
           <InlineAlert
             tone={feedback.type === "success" ? "success" : "error"}
@@ -211,10 +211,10 @@ export function ItemsPanel({
           </InlineAlert>
         )}
 
-        <form onSubmit={handleAdd} className="flex items-center gap-1.5">
+        <form onSubmit={handleAdd} className="flex items-center gap-1">
           <Input
             type="text"
-            className="h-8 min-w-0 flex-1 text-xs"
+            className="h-7 min-w-0 flex-1 text-[11px]"
             placeholder={placeholder}
             value={newText}
             onChange={(e) => setNewText(e.target.value)}
@@ -224,7 +224,7 @@ export function ItemsPanel({
             type="submit"
             variant="outline"
             size="sm"
-            className="h-8 flex-none whitespace-nowrap px-2.5 text-xs"
+            className="h-7 flex-none whitespace-nowrap px-2 text-[11px]"
             disabled={!newText.trim() || disabled}
           >
             + Adicionar
@@ -238,22 +238,22 @@ export function ItemsPanel({
             {emptyMessage}
           </div>
         ) : (
-          <ul className="flex max-h-[340px] flex-col gap-1 overflow-y-auto pr-0.5">
+          <ul className="flex max-h-[300px] flex-col gap-0.5 overflow-y-auto pr-0.5">
             {editableItems.map((item, index) => (
               <li
                 key={item.key}
                 className={cn(
-                  "flex items-start gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 py-1 transition-opacity",
+                  "flex items-start gap-1 rounded-md border border-slate-200 bg-slate-50/70 px-1 py-0.5 transition-opacity",
                   !item.active && "opacity-55"
                 )}
               >
-                <span className="w-4 flex-none pt-1 text-center text-[10px] font-semibold text-slate-400">
+                <span className="w-3.5 flex-none pt-0.5 text-center text-[9px] font-semibold text-slate-400">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <Input
                     type="text"
-                    className="h-7 border-transparent bg-transparent px-1.5 text-xs shadow-none focus:border-blue-500 focus:bg-white"
+                    className="h-6 border-transparent bg-transparent px-1 text-[11px] shadow-none focus:border-blue-500 focus:bg-white"
                     value={item.text}
                     onChange={(e) => handleUpdateText(index, e.target.value)}
                     disabled={disabled}
@@ -264,27 +264,27 @@ export function ItemsPanel({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="h-6 w-6"
+                    className="h-5 w-5"
                     title="Mover para cima"
                     disabled={disabled || index === 0}
                     onClick={() => handleMove(index, "up")}
                   >
-                    <ArrowUp className="h-3 w-3" />
+                    <ArrowUp className="h-2.5 w-2.5" />
                   </Button>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="h-6 w-6"
+                    className="h-5 w-5"
                     title="Mover para baixo"
                     disabled={disabled || index === editableItems.length - 1}
                     onClick={() => handleMove(index, "down")}
                   >
-                    <ArrowDown className="h-3 w-3" />
+                    <ArrowDown className="h-2.5 w-2.5" />
                   </Button>
                   <button
                     type="button"
                     className={cn(
-                      "rounded px-1 py-0.5 text-[9px] font-semibold transition-colors disabled:opacity-50",
+                      "rounded px-1 py-0 text-[8px] font-semibold transition-colors disabled:opacity-50",
                       item.active
                         ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                         : "bg-slate-200 text-slate-500 hover:bg-slate-300"
@@ -303,7 +303,7 @@ export function ItemsPanel({
                     disabled={disabled}
                     onClick={() => handleRemove(index)}
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 className="h-2.5 w-2.5" />
                   </Button>
                 </div>
               </li>
@@ -312,7 +312,7 @@ export function ItemsPanel({
         )}
 
         {sharedItems && sharedItems.length > 0 && (
-          <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs">
+          <details className="rounded-md border border-slate-200 bg-slate-50/70 p-1.5 text-[11px]">
             <summary className="flex cursor-pointer flex-wrap items-center gap-1.5 font-medium text-slate-600">
               <span>Compartilhados em uso ({sharedItems.length})</span>
               <Badge tone="purple">shared</Badge>
@@ -325,7 +325,7 @@ export function ItemsPanel({
                 </Button>
               </div>
             )}
-            <ul className="mt-1 flex max-h-[260px] flex-col gap-1 overflow-y-auto pr-0.5">
+            <ul className="mt-1 flex max-h-[220px] flex-col gap-0.5 overflow-y-auto pr-0.5">
               {sharedItems.map((item, index) => (
                 <li
                   key={item.id}
@@ -334,13 +334,13 @@ export function ItemsPanel({
                     !item.active && "opacity-55"
                   )}
                 >
-                  <span className="w-4 flex-none pt-1 text-center text-[10px] font-semibold text-slate-400">
+                  <span className="w-3.5 flex-none pt-0.5 text-center text-[9px] font-semibold text-slate-400">
                     {index + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <Input
                       type="text"
-                      className="h-7 border-transparent bg-transparent px-1.5 text-xs shadow-none"
+                      className="h-6 border-transparent bg-transparent px-1 text-[11px] shadow-none"
                       value={item.text}
                       disabled
                       readOnly
