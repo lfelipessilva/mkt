@@ -145,6 +145,8 @@ function mapStatus(status: string | undefined): PublishStatus {
 
 export class ZernioPublisherAdapter implements SocialPublisherProvider {
   readonly providerName = "zernio" as const;
+  private instanceProfileId?: string;
+  private instanceProfileInFlight?: Promise<string>;
 
   constructor(
     private readonly client?: ZernioSdk,
@@ -152,7 +154,7 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
   ) {}
 
   private resolvedApiKey(): string {
-    const apiKey = this.apiKey?.trim() || process.env.ZERNIO_API_KEY;
+    const apiKey = this.apiKey?.trim() || process.env.ZERNIO_API_KEY?.trim();
     if (!apiKey) {
       throw new AppError("ZERNIO_API_KEY is not configured", 400, "zernio_config");
     }
@@ -165,43 +167,61 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
   }
 
   private profileCacheKey(): string {
-    return this.apiKey?.trim() || process.env.ZERNIO_API_KEY || "";
+    return this.apiKey?.trim() || process.env.ZERNIO_API_KEY?.trim() || "";
+  }
+
+  private async fetchProfileId(client: ZernioSdk): Promise<string> {
+    const listed = await client.profiles.listProfiles();
+    fail(listed, "Zernio profiles failed");
+    const existing = listed.data?.profiles?.find((profile) => profile._id)?._id;
+    if (existing) return existing;
+    const created = await client.profiles.createProfile({
+      body: { name: process.env.ZERNIO_PROFILE_NAME?.trim() || "Sander" },
+    });
+    fail(created, "Zernio create profile failed");
+    const id = created.data?.profile?._id || created.data?._id;
+    if (!id) throw new AppError("Zernio did not return a profile id", 502, "zernio_empty_response");
+    return id;
   }
 
   async resolveProfileId(): Promise<string> {
-    const key = this.profileCacheKey();
     const fromEnv = process.env.ZERNIO_PROFILE_ID?.trim();
     if (!this.apiKey?.trim() && fromEnv) {
-      profileIdCache.set(key, fromEnv);
       return fromEnv;
     }
+
+    // An injected client is scoped to this adapter instance so tests and
+    // callers never share module-level cache entries across clients.
+    if (this.client) {
+      if (this.instanceProfileId) return this.instanceProfileId;
+      if (this.instanceProfileInFlight) return this.instanceProfileInFlight;
+      const pending = this.fetchProfileId(this.client);
+      this.instanceProfileInFlight = pending;
+      try {
+        const id = await pending;
+        if (this.instanceProfileInFlight === pending) this.instanceProfileId = id;
+        return id;
+      } finally {
+        if (this.instanceProfileInFlight === pending) this.instanceProfileInFlight = undefined;
+      }
+    }
+
+    const key = this.profileCacheKey();
     const cached = profileIdCache.get(key);
     if (cached) return cached;
     const inFlight = profileIdInFlight.get(key);
     if (inFlight) return inFlight;
 
-    const pending = (async () => {
-      const client = this.sdk();
-      const listed = await client.profiles.listProfiles();
-      fail(listed, "Zernio profiles failed");
-      const existing = listed.data?.profiles?.find((profile) => profile._id)?._id;
-      if (existing) return existing;
-      const created = await client.profiles.createProfile({
-        body: { name: process.env.ZERNIO_PROFILE_NAME?.trim() || "Sander" },
-      });
-      fail(created, "Zernio create profile failed");
-      const id = created.data?.profile?._id || created.data?._id;
-      if (!id) throw new AppError("Zernio did not return a profile id", 502, "zernio_empty_response");
-      return id;
-    })();
-
+    const pending = this.fetchProfileId(this.sdk());
     profileIdInFlight.set(key, pending);
     try {
       const id = await pending;
-      profileIdCache.set(key, id);
+      // A reset while this promise was pending clears the in-flight entry;
+      // do not repopulate the cache in that case.
+      if (profileIdInFlight.get(key) === pending) profileIdCache.set(key, id);
       return id;
     } finally {
-      profileIdInFlight.delete(key);
+      if (profileIdInFlight.get(key) === pending) profileIdInFlight.delete(key);
     }
   }
 

@@ -319,6 +319,140 @@ describe("ZernioPublisherAdapter", () => {
     resetZernioCaches();
   });
 
+  it("caches the profile id per api key across adapters", async () => {
+    resetZernioCaches();
+    let callsA = 0;
+    let callsB = 0;
+    const adapterA = new ZernioPublisherAdapter(
+      client({
+        profiles: {
+          listProfiles: async () => {
+            callsA += 1;
+            return { data: { profiles: [{ _id: "profile-a" }] } };
+          },
+          createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+        },
+        connect: {
+          getConnectUrl: async (options) => {
+            assert.equal(options.query.profileId, "profile-a");
+            return { data: { authUrl: "https://auth.example/a" } };
+          },
+        },
+      }),
+      "zk_key_a"
+    );
+    const adapterB = new ZernioPublisherAdapter(
+      client({
+        profiles: {
+          listProfiles: async () => {
+            callsB += 1;
+            return { data: { profiles: [{ _id: "profile-b" }] } };
+          },
+          createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+        },
+        connect: {
+          getConnectUrl: async (options) => {
+            assert.equal(options.query.profileId, "profile-b");
+            return { data: { authUrl: "https://auth.example/b" } };
+          },
+        },
+      }),
+      "zk_key_b"
+    );
+
+    assert.equal(await adapterA.getTikTokConnectUrl(), "https://auth.example/a");
+    assert.equal(await adapterB.getTikTokConnectUrl(), "https://auth.example/b");
+    assert.equal(await adapterA.getTikTokConnectUrl(), "https://auth.example/a");
+    assert.equal(await adapterB.getTikTokConnectUrl(), "https://auth.example/b");
+    assert.equal(callsA, 1);
+    assert.equal(callsB, 1);
+    resetZernioCaches();
+  });
+
+  it("ignores ZERNIO_PROFILE_ID with an explicit api key and uses it from env", async () => {
+    const previousProfileId = process.env.ZERNIO_PROFILE_ID;
+    const previousApiKey = process.env.ZERNIO_API_KEY;
+    process.env.ZERNIO_PROFILE_ID = "env-profile";
+    process.env.ZERNIO_API_KEY = "  zk_env_key  ";
+    try {
+      let explicitListCalls = 0;
+      let explicitConnectProfileId: string | undefined;
+      let explicitAccountsProfileId: string | undefined;
+      const explicitAdapter = new ZernioPublisherAdapter(
+        client({
+          profiles: {
+            listProfiles: async () => {
+              explicitListCalls += 1;
+              return { data: { profiles: [{ _id: "explicit-profile" }] } };
+            },
+            createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+          },
+          connect: {
+            getConnectUrl: async (options) => {
+              explicitConnectProfileId = options.query.profileId;
+              return { data: { authUrl: "https://auth.example/explicit" } };
+            },
+          },
+          accounts: {
+            listAccounts: async (options) => {
+              explicitAccountsProfileId = options?.query?.profileId;
+              return { data: { accounts: [] } };
+            },
+            listTikTokCommercialMusic: async () => ({ data: { tracks: [] } }),
+          },
+        }),
+        "zk_explicit_key"
+      );
+
+      assert.equal(await explicitAdapter.getTikTokConnectUrl(), "https://auth.example/explicit");
+      await explicitAdapter.listConnectedAccounts();
+      assert.equal(explicitListCalls, 1);
+      assert.equal(explicitConnectProfileId, "explicit-profile");
+      assert.equal(explicitAccountsProfileId, undefined);
+
+      let envListCalls = 0;
+      let envConnectProfileId: string | undefined;
+      let envAccountsProfileId: string | undefined;
+      const envAdapter = new ZernioPublisherAdapter(
+        client({
+          profiles: {
+            listProfiles: async () => {
+              envListCalls += 1;
+              return { data: { profiles: [{ _id: "should-not-be-used" }] } };
+            },
+            createProfile: async () => ({ data: { profile: { _id: "unused" } } }),
+          },
+          connect: {
+            getConnectUrl: async (options) => {
+              envConnectProfileId = options.query.profileId;
+              return { data: { authUrl: "https://auth.example/env" } };
+            },
+          },
+          accounts: {
+            listAccounts: async (options) => {
+              envAccountsProfileId = options?.query?.profileId;
+              return { data: { accounts: [] } };
+            },
+            listTikTokCommercialMusic: async () => ({ data: { tracks: [] } }),
+          },
+        })
+      );
+
+      assert.equal(await envAdapter.getTikTokConnectUrl(), "https://auth.example/env");
+      await envAdapter.listConnectedAccounts();
+      assert.equal(envListCalls, 0);
+      assert.equal(envConnectProfileId, "env-profile");
+      assert.equal(envAccountsProfileId, "env-profile");
+      assert.equal((envAdapter as any).resolvedApiKey(), "zk_env_key");
+      assert.equal((envAdapter as any).profileCacheKey(), "zk_env_key");
+    } finally {
+      if (previousProfileId === undefined) delete process.env.ZERNIO_PROFILE_ID;
+      else process.env.ZERNIO_PROFILE_ID = previousProfileId;
+      if (previousApiKey === undefined) delete process.env.ZERNIO_API_KEY;
+      else process.env.ZERNIO_API_KEY = previousApiKey;
+    }
+  });
+
   it("rejects video posts", async () => {
     const adapter = new ZernioPublisherAdapter(client({}));
     await assert.rejects(
