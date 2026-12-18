@@ -34,9 +34,6 @@ export async function generateGeminiCopy({
   persona = "",
   arquetipoTitulo,
   baitTrigger,
-  baitFamily,
-  baitSeed,
-  lastBaitFamily,
   slides,
 }: GenerateCarouselCopyOptions): Promise<GeneratedCarouselCopy> {
   const adapter = createGeminiAdapter({ apiKey, model });
@@ -50,9 +47,6 @@ export async function generateGeminiCopy({
       persona,
       arquetipoTitulo,
       baitTrigger,
-      baitFamily,
-      baitSeed,
-      lastBaitFamily,
       slides,
     })
   );

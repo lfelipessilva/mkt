@@ -19,8 +19,7 @@ export interface SyncTikTokMetricsResult {
  * 1. Queries published posts less than 30 days old with an external_post_id.
  * 2. Calls provider.getPostMetrics(externalPostId).
  * 3. Updates tiktok_posts (views, likes, comments, shares).
- * 4. Inserts row into tiktok_metrics snapshot table.
- * 5. Logs execution into tiktok_sync_runs.
+ * 4. Logs execution into tiktok_sync_runs.
  */
 export async function syncTikTokMetricsDailyJob(
   poolInstance?: Pool,
@@ -115,19 +114,6 @@ export async function syncTikTokMetricsDailyJob(
               metrics.saves ?? 0,
               post.id,
               metrics.postUrl ?? null,
-            ]
-          );
-
-          await client.query(
-            `INSERT INTO tiktok_metrics (tiktok_post_id, views, likes, comments, shares, saves, synced_at)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-            [
-              post.id,
-              metrics.views,
-              metrics.likes,
-              metrics.comments,
-              metrics.shares,
-              metrics.saves ?? 0,
             ]
           );
 

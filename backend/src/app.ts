@@ -6,8 +6,7 @@ import fs from "node:fs";
 import { authenticateBearer } from "./platform/auth.js";
 import { isAppError } from "./shared/errors.js";
 import { accountsRoutes } from "./domain/accounts/routes.js";
-import { archetypesRoutes } from "./domain/archetypes/routes.js";
-import { baitsRoutes } from "./domain/baits/routes.js";
+import { contentRoutes } from "./domain/content/routes.js";
 import { mediaRoutes } from "./domain/media/routes.js";
 import { runsRoutes } from "./domain/runs/routes.js";
 import { dispatchRoutes } from "./domain/dispatch/routes.js";
@@ -94,8 +93,7 @@ export function buildApp(): FastifyInstance {
       });
 
       v1.register(accountsRoutes, { prefix: "/accounts" });
-      v1.register(archetypesRoutes, { prefix: "/archetypes" });
-      v1.register(baitsRoutes, { prefix: "/baits" });
+      v1.register(contentRoutes, { prefix: "/content" });
       v1.register(mediaRoutes, { prefix: "/media" });
       v1.register(runsRoutes, { prefix: "/carousels" });
       v1.register(dispatchRoutes, { prefix: "/carousels" });

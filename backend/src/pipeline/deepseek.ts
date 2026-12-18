@@ -11,9 +11,6 @@ export interface GenerateDeepSeekCopyOptions {
   persona?: string;
   arquetipoTitulo: string;
   baitTrigger?: string | null;
-  baitFamily?: string | null;
-  baitSeed?: string | null;
-  lastBaitFamily?: string | null;
   slides: PromptSlideItem[];
   fetchFn?: typeof fetch;
   temperature?: number;
@@ -26,9 +23,6 @@ export async function generateDeepSeekCopy({
   persona = "",
   arquetipoTitulo,
   baitTrigger,
-  baitFamily,
-  baitSeed,
-  lastBaitFamily,
   slides,
   fetchFn = globalThis.fetch,
   temperature = 0.85,
@@ -50,9 +44,6 @@ export async function generateDeepSeekCopy({
     persona,
     arquetipoTitulo,
     baitTrigger,
-    baitFamily,
-    baitSeed,
-    lastBaitFamily,
     slides,
   });
 

@@ -9,8 +9,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { runMigrations } from "../../src/shared/db/migrate.js";
 import { closePool } from "../../src/shared/db/client.js";
 import { upsertAccount } from "../../src/domain/accounts/store.js";
-import { replaceArchetypesForScope } from "../../src/domain/archetypes/store.js";
-import { replaceBaitsForScope } from "../../src/domain/baits/store.js";
+import { replaceContentItemsForScope } from "../../src/domain/content/items/store.js";
 import { upsertMediaAsset } from "../../src/domain/media/store.js";
 import { generateBatch } from "../../src/domain/runs/generate.js";
 import { isAutoDispatchEnabled, startCron } from "../../src/cron.js";
@@ -126,46 +125,48 @@ describe("Task 13: Cron, bot, auto-dispatch hooks", { timeout: 60000 }, () => {
     }
 
     // Seed content
-    await replaceArchetypesForScope(
+    await replaceContentItemsForScope(
       "single_woman",
+      "archetype",
       [
         {
-          title: "Mulher Elegante",
-          description: "Estilo e postura elegante",
+          text: "Mulher Elegante",
           sort_order: 1,
         },
       ],
       pool
     );
 
-    await replaceBaitsForScope(
+    await replaceContentItemsForScope(
       "single_woman",
+      "bait",
       [
         {
-          body: "5 peças que toda mulher elegante usa",
+          text: "5 peças que toda mulher elegante usa",
           sort_order: 1,
         },
       ],
       pool
     );
 
-    await replaceArchetypesForScope(
+    await replaceContentItemsForScope(
       "single_man",
+      "archetype",
       [
         {
-          title: "Homem Moderno",
-          description: "Estilo masculino contemporâneo",
+          text: "Homem Moderno",
           sort_order: 1,
         },
       ],
       pool
     );
 
-    await replaceBaitsForScope(
+    await replaceContentItemsForScope(
       "single_man",
+      "bait",
       [
         {
-          body: "Itens essenciais masculinos",
+          text: "Itens essenciais masculinos",
           sort_order: 1,
         },
       ],
@@ -185,7 +186,6 @@ describe("Task 13: Cron, bot, auto-dispatch hooks", { timeout: 60000 }, () => {
     await pool.query("DELETE FROM carousel_slides");
     await pool.query("DELETE FROM carousel_runs");
     await pool.query("DELETE FROM generation_jobs");
-    await pool.query("DELETE FROM media_usage");
     await pool.query("DELETE FROM accounts");
     await pool.query("DELETE FROM app_settings");
   });
