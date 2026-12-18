@@ -72,20 +72,25 @@ export function buildCopyRequest(
     temperature: 0.85,
     validate: (raw) => {
       const data = parseJson<GeneratedCarouselCopy>(raw);
+      const receivedSlides =
+        data && typeof data === "object" && Array.isArray(data.slides)
+          ? data.slides
+          : null;
 
       if (
-        !Array.isArray(data.slides) ||
-        data.slides.length !== options.slides.length
+        !receivedSlides ||
+        receivedSlides.length !== options.slides.length
       ) {
         throw new Error(
-          `IA retornou ${data.slides?.length ?? 0} slides, esperado ${options.slides.length}`
+          `IA retornou ${receivedSlides?.length ?? 0} slides, esperado ${options.slides.length}`
         );
       }
 
-      data.slides = data.slides.map((slide, index) => ({
-        numero: typeof slide.numero === "number" ? slide.numero : index + 1,
-        imagem_ref: slide.imagem_ref || options.slides[index]?.filename || "",
-        texto: slide.texto || "",
+      data.slides = receivedSlides.map((slide, index) => ({
+        numero: typeof slide?.numero === "number" ? slide.numero : index + 1,
+        imagem_ref:
+          slide?.imagem_ref || options.slides[index]?.filename || "",
+        texto: slide?.texto || "",
       }));
 
       return data;
@@ -93,24 +98,39 @@ export function buildCopyRequest(
   };
 }
 
+function createAdapterFor(
+  provider: AIProvider,
+  env: Record<string, string | undefined>,
+  overrides: AIAdapterOverrides
+): AIAdapter {
+  if (provider === "deepseek") {
+    return createDeepSeekAdapter({
+      apiKey: overrides.deepseek?.apiKey ?? env.DEEPSEEK_API_KEY ?? "",
+      model:
+        overrides.deepseek?.model ||
+        env.DEEPSEEK_MODEL ||
+        "deepseek-chat",
+      visionModel: env.DEEPSEEK_VISION_MODEL ?? "",
+      baseURL: env.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
+    });
+  }
+
+  const model =
+    overrides.gemini?.model || env.GEMINI_MODEL || "gemini-2.5-flash";
+  return createGeminiAdapter({
+    apiKey: overrides.gemini?.apiKey ?? env.GEMINI_API_KEY ?? "",
+    model,
+    visionModel: env.GEMINI_VISION_MODEL || model,
+  });
+}
+
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   overrides: AIAdapterOverrides = {}
 ): AIAdapter[] {
-  return resolveProviderOrder(env).map((provider) => {
-    if (provider === "deepseek") {
-      return createDeepSeekAdapter({
-        apiKey: overrides.deepseek?.apiKey ?? env.DEEPSEEK_API_KEY,
-        model: overrides.deepseek?.model ?? env.DEEPSEEK_MODEL,
-        baseURL: env.DEEPSEEK_BASE_URL,
-      });
-    }
-
-    return createGeminiAdapter({
-      apiKey: overrides.gemini?.apiKey ?? env.GEMINI_API_KEY,
-      model: overrides.gemini?.model ?? env.GEMINI_MODEL,
-    });
-  });
+  return resolveProviderOrder(env).map((provider) =>
+    createAdapterFor(provider, env, overrides)
+  );
 }
 
 export function resolvePinnedProvider(options?: {
@@ -153,10 +173,16 @@ export async function generateCarouselCopy(
     };
   }
 
-  const defaultAdapters = options.adapters ?? createDefaultAdapters(process.env, overrides);
-  const adapters = pinned
-    ? defaultAdapters.filter((adapter) => adapter.name === pinned)
-    : defaultAdapters;
+  let adapters: AIAdapter[];
+  if (options.adapters) {
+    adapters = pinned
+      ? options.adapters.filter((adapter) => adapter.name === pinned)
+      : options.adapters;
+  } else if (pinned) {
+    adapters = [createAdapterFor(pinned, process.env, overrides)];
+  } else {
+    adapters = createDefaultAdapters(process.env, overrides);
+  }
 
   const result = await runWithFallback({
     capability: "text",
