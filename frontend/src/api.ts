@@ -180,8 +180,13 @@ export async function syncSocialAccounts(): Promise<SyncAccountsResult> {
   });
 }
 
-export async function getTikTokConnectUrl(): Promise<{ authUrl: string }> {
-  return apiFetch<{ authUrl: string }>("/social/connect/tiktok");
+export async function getTikTokConnectUrl(
+  accountId?: string
+): Promise<{ authUrl: string }> {
+  const query = accountId
+    ? `?accountId=${encodeURIComponent(accountId)}`
+    : "";
+  return apiFetch<{ authUrl: string }>(`/social/connect/tiktok${query}`);
 }
 
 export async function getArchetypes(
