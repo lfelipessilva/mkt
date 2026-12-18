@@ -202,7 +202,7 @@ export async function approveBufferRun(
   try {
     const result = await dispatchFn({
       runId,
-      channel: "zernio",
+      channel: slot.channel === "social" ? "social" : "zernio",
       triggeredBy: "approval",
       pool,
     });

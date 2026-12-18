@@ -1,12 +1,16 @@
 export type SocialProviderType = "zernio" | "postforme";
 
+export type SocialPlatform = "tiktok" | "instagram";
+
 export interface SocialAccount {
   internalAccountId: string; // ID da conta no app (ex: 'gabriel', 'lucas')
   provider: SocialProviderType;
   externalAccountId: string;
-  username: string; // @perfil no TikTok
-  service: "tiktok";
+  externalId?: string | null; // ID externo configurado no provedor (Post for Me: external_id)
+  username: string; // @perfil no TikTok/Instagram
+  service: SocialPlatform;
   isActive: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 export type SocialMediaType = "carousel" | "video";
@@ -24,6 +28,17 @@ export interface SocialMediaVideo {
 
 export type SocialMediaContent = SocialMediaCarousel | SocialMediaVideo;
 
+/**
+ * One destination of a publish request. Providers that support multi-account
+ * publishing (Post for Me) use the full list; single-account providers
+ * (Zernio) keep using `PublishPostRequest.externalAccountId`.
+ */
+export interface PublishTarget {
+  externalAccountId: string;
+  platform?: SocialPlatform;
+  caption?: string; // per-account caption override (persona)
+}
+
 export interface PublishPostRequest {
   internalPostId: string; // UUID do run/post interno
   externalAccountId: string; // ID da conta no provedor
@@ -32,6 +47,7 @@ export interface PublishPostRequest {
   publishMode: "immediate" | "scheduled";
   scheduledAt?: string; // ISO-8601 (obrigatório se scheduled)
   schedulingType?: "automatic" | "notification";
+  targets?: PublishTarget[];
 }
 
 export type PublishStatus = "queued" | "processing" | "published" | "failed";
@@ -41,6 +57,7 @@ export interface PublishPostResponse {
   status: PublishStatus;
   rawResponse: Record<string, unknown>;
   publishedAt?: string;
+  postUrl?: string;
   errorMessage?: string;
 }
 
@@ -51,8 +68,15 @@ export interface PostMetrics {
   comments: number;
   shares: number;
   saves: number;
+  reach?: number;
+  profileVisits?: number;
   collectedAt: string; // ISO-8601
   postUrl?: string | null;
+}
+
+export interface PostMetricsContext {
+  externalAccountId?: string;
+  platform?: SocialPlatform;
 }
 
 export interface SocialPublisherProvider {
@@ -61,5 +85,8 @@ export interface SocialPublisherProvider {
   listConnectedAccounts(): Promise<SocialAccount[]>;
   publishPost(request: PublishPostRequest): Promise<PublishPostResponse>;
   getPostStatus(externalPostId: string): Promise<PublishPostResponse>;
-  getPostMetrics(externalPostId: string): Promise<PostMetrics | null>;
+  getPostMetrics(
+    externalPostId: string,
+    context?: PostMetricsContext
+  ): Promise<PostMetrics | null>;
 }

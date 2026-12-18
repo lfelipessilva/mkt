@@ -67,9 +67,14 @@ Painel Web: `http://localhost:3000/`
 | `SILO_SECRET_KEY` | Secret key do Silo (MinIO) | *(obrigatório para storage remoto)* |
 | `SILO_MEDIA_BUCKET` | Bucket para mídias base | `media` |
 | `SILO_CAROUSELS_BUCKET` | Bucket para carrosséis gerados | `carousels` |
-| `SOCIAL_PROVIDER` | Provedor de publicação social (`buffer`, `postforme`) | `buffer` |
-| `BUFFER_API_URL` | URL base da API do Buffer | `https://api.buffer.com` |
-| `BUFFER_ACCESS_TOKEN` | Token de acesso OAuth / API do Buffer | *(obrigatório para Buffer)* |
+| `SOCIAL_PROVIDER` | Legado: a escolha do provedor é por conta (`accounts.social_provider`: `zernio` ou `postforme`) | `zernio` |
+| `ZERNIO_API_KEY` | Chave da API do Zernio (fallback quando a conta não tem `zernio_api_key`) | *(obrigatório para contas Zernio)* |
+| `ZERNIO_PROFILE_ID` | Perfil do Zernio usado no connect/sync | *(opcional)* |
+| `POSTFORME_API_KEY` | Chave da API do Post for Me, usada pelas contas com `social_provider = 'postforme'` | *(obrigatório para contas Post for Me)* |
+| `POSTFORME_API_URL` | URL base da API do Post for Me | `https://api.postforme.dev` |
+| `POSTFORME_REDIRECT_URL` | Callback OAuth opcional usado na geração da URL de conexão | *(opcional)* |
+| `BUFFER_API_URL` | URL base da API do Buffer (legado) | `https://api.buffer.com` |
+| `BUFFER_ACCESS_TOKEN` | Token de acesso OAuth / API do Buffer (legado) | *(obrigatório para Buffer)* |
 
 ## Publicação Social (Buffer & TikTok)
 
@@ -88,6 +93,24 @@ O fluxo de envio para o Buffer pode operar em modo manual ou com aprovação int
 - **Aprovação via Telegram ou API:** O clique no botão inline executa o callback `approve_buffer:<runId>` que aciona o despacho direto para a API do Buffer e edita a mensagem confirmando o envio. Alternativamente, a aprovação pode ser feita via endpoint `POST /api/v1/automation/runs/:runId/approve`.
 - **Publicação Manual no Painel (Galeria):** Na tela de Galeria de Carrosséis, o botão **"Publicar no Buffer"** permite o envio direto para a fila do Buffer para contas com canal TikTok vinculado, exibindo modal de confirmação e atualizando o status do item após o despacho bem-sucedido.
 
+
+## Publicação pelo Post for Me (TikTok + Instagram)
+
+Além do Zernio, o app publica carrosséis pelo Post for Me. A escolha é por conta: contas com `accounts.social_provider = 'postforme'` usam o Post for Me; as demais continuam no Zernio. O mesmo pipeline serve TikTok e Instagram, respeitando os limites de cada plataforma (35 imagens no TikTok, 10 no Instagram) e o requisito de conta Business/Criadora no Instagram.
+
+Passo a passo completo (credencial, conexão OAuth, sync das contas, publicação, métricas e troubleshooting) em [`docs/postforme.md`](docs/postforme.md). Resumo:
+
+```bash
+# 1. configure POSTFORME_API_KEY no .env
+# 2. liste as contas conectadas
+cd backend && npm run social:postforme -- list
+# 3. gere a URL de OAuth para uma conta nova
+npm run social:postforme -- connect tiktok rebeca.andrade.daily
+# 4. vincule as contas conectadas às linhas de accounts
+npm run social:postforme -- sync
+```
+
+O script fica em `backend/scripts/postforme.ts`. As mesmas operações existem em `GET /api/v1/social/connect/postforme/:platform` e `POST /api/v1/social/accounts/sync?provider=postforme`.
 
 ## Estrutura de Mídia e Silo (MinIO)
 
