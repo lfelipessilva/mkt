@@ -397,8 +397,7 @@ export function MediaLibraryPanel({
 
   return (
     <SectionCard
-      className="p-3"
-      contentClassName="mt-2"
+      padding="sm"
       title={
         <span className="inline-flex items-center gap-1.5 text-sm">
           {title}
