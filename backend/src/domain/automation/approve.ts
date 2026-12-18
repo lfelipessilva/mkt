@@ -10,7 +10,7 @@ import {
   getSlotByRunId,
   updateSlot,
   handleSlotRetry,
-  type AutoPostSlot,
+  type RoutineSlot,
 } from "./slots.js";
 import {
   notifyAutomation,
@@ -39,11 +39,11 @@ export interface ApproveBufferRunResult {
 
 async function waitForRunningSlot(
   slotId: string,
-  initialSlot: AutoPostSlot,
+  initialSlot: RoutineSlot,
   pool: Pool,
   maxWaitMs = 1500,
   intervalMs = 50
-): Promise<AutoPostSlot> {
+): Promise<RoutineSlot> {
   let currentSlot = initialSlot;
   const maxAttempts = Math.ceil(maxWaitMs / intervalMs);
   for (let i = 0; i < maxAttempts; i++) {
@@ -152,7 +152,7 @@ export async function approveBufferRun(
 
   // 7. Concurrency claim: atomic update (sets started_at = now so failStaleRunningSlots won't fail it mid-dispatch)
   const claimRes = await pool.query(
-    `UPDATE auto_post_slots
+    `UPDATE routine_slots
      SET status = 'running',
          started_at = $1,
          approved_at = $1,

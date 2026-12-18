@@ -14,13 +14,14 @@ import {
 } from "../../src/domain/runs/store.js";
 import type { CarouselRun } from "../../src/domain/runs/schemas.js";
 import {
-  insertSlots,
+  claimNextSlot,
   listSlotsByDate,
   getSlotById,
   updateSlot,
-  type AutoPostSlot,
 } from "../../src/domain/automation/slots.js";
+import { loadDailyPlan } from "../../src/domain/automation/planner.js";
 import {
+  executeSlot,
   runAutomationTick,
   resetTickerBusy,
   type GenerateCarouselFn,
@@ -47,7 +48,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
   after(async () => {
     try {
       await pool.query(
-        "TRUNCATE auto_post_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
+        "TRUNCATE routine_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
       );
     } catch {}
     await closePool();
@@ -57,7 +58,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
   beforeEach(async () => {
     resetTickerBusy();
     await pool.query(
-      "TRUNCATE auto_post_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
+      "TRUNCATE routine_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
     );
     await setSetting("auto_dispatch_enabled", true, pool);
     await setSetting("auto_post_timezone", "America/Sao_Paulo", pool);
@@ -103,6 +104,75 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     return loaded;
   }
 
+  async function insertRoutineSlots(
+    slots: Array<{
+      slot_date: string;
+      window_id: string;
+      account_id: string;
+      channel?: string;
+      scheduled_at: Date;
+      window_end: Date;
+      status?: string;
+      attempts?: number;
+      last_error?: string | null;
+      finished_at?: Date | null;
+      run_id?: string | null;
+    }>,
+    dbPool: pg.Pool
+  ): Promise<number> {
+    let inserted = 0;
+    for (const s of slots) {
+      const res = await dbPool.query(
+        `INSERT INTO routine_slots (
+           slot_date, window_id, account_id, status, attempts, scheduled_at,
+           window_end, run_id, last_error, finished_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+         ON CONFLICT (slot_date, window_id, account_id) DO NOTHING
+         RETURNING id`,
+        [
+          s.slot_date,
+          s.window_id,
+          s.account_id,
+          s.status || "pending",
+          s.attempts ?? 0,
+          s.scheduled_at,
+          s.window_end,
+          s.run_id ?? null,
+          s.last_error ?? null,
+          s.finished_at ?? null,
+        ]
+      );
+      if ((res.rowCount ?? 0) > 0) inserted++;
+    }
+    return inserted;
+  }
+
+  async function claimSlotForAccount(
+    accountId: string,
+    now: Date,
+    windowEnd: Date
+  ) {
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: accountId,
+          scheduled_at: now,
+          window_end: windowEnd,
+        },
+      ],
+      pool
+    );
+    const dailyPlan = await loadDailyPlan({ pool, date: "2026-11-16", now });
+    const slot = await claimNextSlot(
+      { now, plan: dailyPlan.slots, slotDate: "2026-11-16" },
+      pool
+    );
+    if (!slot) throw new Error("Failed to claim slot for account " + accountId);
+    return slot;
+  }
+
   // Spec §5.11 Item 7: claim de no máximo 1 slot por tick; segundo tick executa o próximo.
   it("Item 7: claims at most 1 slot per tick; second tick executes next slot", async () => {
     await setSetting(
@@ -137,7 +207,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z"); // 07:00 Sao Paulo
     const windowEnd = new Date("2026-11-16T12:00:00.000Z"); // 09:00 Sao Paulo
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -245,7 +315,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -332,7 +402,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -395,9 +465,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const tgSlot = slots.find((s) => s.account_id === "acc-tg");
 
     assert.equal(bufSlot?.status, "done");
-    assert.equal(bufSlot?.channel, "zernio");
     assert.equal(tgSlot?.status, "done");
-    assert.equal(tgSlot?.channel, "telegram");
   });
 
   // Spec §5.11 Item 10: retry de geração — primeira falha deixa pending com scheduled_at ≈ now+5; segunda falha marca failed.
@@ -417,7 +485,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -496,7 +564,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -577,7 +645,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -655,7 +723,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
       [run1.id]
     );
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -706,22 +774,28 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const slot1After = await getSlotById(slot1.id, pool);
     assert.equal(slot1After?.status, "done");
 
-    // Part B: Run is already published, without sent event for Buffer -> slot skipped
+    // Part B: Run is already published, without sent event for channel -> slot skipped
     const run2 = await createTestRunInDb("acc-buf-17", { status: "published" });
-
-    // afternoon slot was created by ensureDailyPlan during tick 1
-    const [slot2] = (await listSlotsByDate("2026-11-16", pool)).filter(
-      (s) => s.window_id === "afternoon"
-    );
-    assert.ok(slot2, "afternoon slot should exist");
 
     // Advance to afternoon window: 12:30 Sao Paulo = 15:30 UTC
     const now2 = new Date("2026-11-16T15:30:00.000Z");
-    await updateSlot(
-      slot2.id,
-      { run_id: run2.id, scheduled_at: now2 },
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "afternoon",
+          account_id: "acc-buf-17",
+          scheduled_at: now2,
+          window_end: new Date("2026-11-16T17:00:00.000Z"),
+          run_id: run2.id,
+        },
+      ],
       pool
     );
+    const slot2 = (await listSlotsByDate("2026-11-16", pool)).find(
+      (s) => s.window_id === "afternoon"
+    );
+    assert.ok(slot2, "afternoon slot should exist");
 
     await runAutomationTick({
       pool,
@@ -752,7 +826,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -777,7 +851,6 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const [slot] = await listSlotsByDate("2026-11-16", pool);
     assert.equal(slot.status, "skipped");
-    assert.equal(slot.channel, "social");
     assert.equal(slot.last_error, "provider não suportado nesta fase");
   });
 
@@ -799,7 +872,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -854,7 +927,6 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const [slot] = await listSlotsByDate("2026-11-16", pool);
     assert.equal(slot.status, "done");
-    assert.equal(slot.channel, "zernio");
     assert.ok(slot.run_id);
 
     const run = await getCarouselRun(slot.run_id, pool);
@@ -884,7 +956,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -940,7 +1012,6 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const [slot] = await listSlotsByDate("2026-11-16", pool);
     assert.equal(slot.status, "done");
-    assert.equal(slot.channel, "telegram");
     assert.ok(slot.finished_at);
     assert.equal(dispatchedRunId, slot.run_id);
     assert.equal(dispatchedChannel, "telegram");
@@ -971,7 +1042,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T12:05:00.000Z"); // past morning window_end (12:00)
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -996,7 +1067,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.ok(expired.finished_at);
   });
 
-  // auto_dispatch_enabled = false returns { ran: false } and calls ensureDailyPlan
+  // auto_dispatch_enabled = false returns { ran: false }
   it("when auto_dispatch_enabled = false, ensures plan (expiring overdue) and returns { ran: false }", async () => {
     await setSetting("auto_dispatch_enabled", false, pool);
 
@@ -1005,14 +1076,14 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(tick.ran, false);
   });
 
-  // Disabled account skips slot
-  it("skips slot when account is disabled (enabled=false or auto_post_enabled=false)", async () => {
+  // Account disabled after claim skips slot during execution
+  it("skips slot when account is disabled after claim (enabled=false)", async () => {
     await upsertAccount(
       {
         id: "acc-disabled",
         persona: "P1",
         role: "single_woman",
-        enabled: false,
+        enabled: true,
         auto_post_enabled: true,
         external_account_id: null,
       },
@@ -1021,18 +1092,16 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
+    const claimed = await claimSlotForAccount("acc-disabled", now, windowEnd);
 
-    await insertSlots(
-      [
-        {
-          slot_date: "2026-11-16",
-          window_id: "morning",
-          account_id: "acc-disabled",
-          channel: "telegram",
-          scheduled_at: now,
-          window_end: windowEnd,
-        },
-      ],
+    await upsertAccount(
+      {
+        id: "acc-disabled",
+        role: "single_woman",
+        persona: "P1",
+        enabled: false,
+        auto_post_enabled: true,
+      },
       pool
     );
 
@@ -1042,25 +1111,24 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
       throw new Error("should not generate");
     };
 
-    const tick = await runAutomationTick({ pool, now, generateFn });
-    assert.equal(tick.ran, true);
+    await executeSlot(claimed, { pool, now, generateFn });
     assert.equal(generateCalled, false);
 
-    const [slot] = await listSlotsByDate("2026-11-16", pool);
-    assert.equal(slot.status, "skipped");
-    assert.equal(slot.last_error, "conta desativada");
-    assert.ok(slot.finished_at);
+    const slot = await getSlotById(claimed.id, pool);
+    assert.equal(slot?.status, "skipped");
+    assert.equal(slot?.last_error, "conta desativada");
+    assert.ok(slot?.finished_at);
   });
 
-  // Test for auto_post_enabled=false explicitly
-  it("skips slot when account has auto_post_enabled=false (even if enabled=true)", async () => {
+  // Test for auto_post_enabled=false after claim
+  it("skips slot when account has auto_post_enabled=false after claim", async () => {
     await upsertAccount(
       {
         id: "acc-autopost-false",
         persona: "P1",
         role: "single_woman",
         enabled: true,
-        auto_post_enabled: false,
+        auto_post_enabled: true,
         external_account_id: null,
       },
       pool
@@ -1068,18 +1136,16 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
+    const claimed = await claimSlotForAccount("acc-autopost-false", now, windowEnd);
 
-    await insertSlots(
-      [
-        {
-          slot_date: "2026-11-16",
-          window_id: "morning",
-          account_id: "acc-autopost-false",
-          channel: "telegram",
-          scheduled_at: now,
-          window_end: windowEnd,
-        },
-      ],
+    await upsertAccount(
+      {
+        id: "acc-autopost-false",
+        role: "single_woman",
+        persona: "P1",
+        enabled: true,
+        auto_post_enabled: false,
+      },
       pool
     );
 
@@ -1089,14 +1155,13 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
       throw new Error("should not generate");
     };
 
-    const tick = await runAutomationTick({ pool, now, generateFn });
-    assert.equal(tick.ran, true);
+    await executeSlot(claimed, { pool, now, generateFn });
     assert.equal(generateCalled, false);
 
-    const [slot] = await listSlotsByDate("2026-11-16", pool);
-    assert.equal(slot.status, "skipped");
-    assert.equal(slot.last_error, "conta desativada");
-    assert.ok(slot.finished_at);
+    const slot = await getSlotById(claimed.id, pool);
+    assert.equal(slot?.status, "skipped");
+    assert.equal(slot?.last_error, "conta desativada");
+    assert.ok(slot?.finished_at);
   });
 
   // Test for unexpected throw inside executeSlot
@@ -1116,7 +1181,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1179,7 +1244,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T12:05:00.000Z"); // past morning window_end (12:00)
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1236,7 +1301,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
       [run.id]
     );
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1278,7 +1343,6 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const [slotAfter] = await listSlotsByDate("2026-11-16", pool);
     assert.equal(slotAfter.status, "done");
-    assert.equal(slotAfter.channel, "telegram");
     assert.ok(slotAfter.finished_at);
   });
 
@@ -1299,7 +1363,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1389,7 +1453,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1443,7 +1507,6 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
 
     const [slot] = await listSlotsByDate("2026-11-16", pool);
     assert.equal(slot.status, "done");
-    assert.equal(slot.channel, "zernio");
     assert.ok(slot.finished_at);
 
     const bufferAcceptedNotif = notifications.find((n) => n.event === "buffer_accepted");
@@ -1467,7 +1530,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const now = new Date("2026-11-16T10:00:00.000Z");
     const windowEnd = new Date("2026-11-16T12:00:00.000Z");
 
-    await insertSlots(
+    await insertRoutineSlots(
       [
         {
           slot_date: "2026-11-16",
@@ -1523,5 +1586,102 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const failedNotif = notifications.find((n) => n.event === "publish_failed");
     assert.ok(failedNotif, "publish_failed notification must be sent");
     assert.equal(failedNotif.payload.reason, "Zernio network timeout");
+  });
+
+  it("claims a late planned slot while its window is still open", async () => {
+    await upsertAccount(
+      {
+        id: "acc-late",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting(
+      "auto_post_windows",
+      [{ id: "morning", start: "07:00", end: "09:00" }],
+      pool
+    );
+
+    const now = new Date("2026-11-16T10:40:00.000Z"); // 10 min after deterministic 10:32 UTC
+    const generateFn: GenerateCarouselFn = async (opts) =>
+      createTestRunInDb(opts.accountId);
+    const dispatchFn: DispatchCarouselFn = async (opts) => ({
+      event: {
+        id: "evt-late",
+        run_id: opts.runId,
+        channel: opts.channel,
+        status: "sent",
+        triggered_by: opts.triggeredBy || "auto_schedule",
+        request_payload: {},
+        response_payload: {},
+        sent_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      },
+      run: {} as any,
+    });
+
+    const tick = await runAutomationTick({ pool, now, generateFn, dispatchFn });
+    assert.equal(tick.ran, true);
+
+    const slots = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(slots.length, 1);
+    assert.equal(slots[0].status, "done");
+    assert.equal(slots[0].attempts, 1);
+    assert.equal(slots[0].scheduled_at.toISOString(), "2026-11-16T10:32:00.000Z");
+    assert.equal(slots[0].started_at?.toISOString(), now.toISOString());
+  });
+
+  it("does not claim slots in window with less than 5 minutes left or closed window", async () => {
+    await upsertAccount(
+      {
+        id: "acc-window",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting(
+      "auto_post_windows",
+      [{ id: "morning", start: "07:00", end: "09:00" }],
+      pool
+    );
+
+    // Less than 5 minutes left: 08:56 local -> 4 min to 09:00
+    const almostClosed = new Date("2026-11-16T11:56:00.000Z");
+    const tick1 = await runAutomationTick({ pool, now: almostClosed });
+    assert.equal(tick1.ran, false);
+    assert.equal((await listSlotsByDate("2026-11-16", pool)).length, 0);
+
+    // Closed window: 09:05 local
+    const closed = new Date("2026-11-16T12:05:00.000Z");
+    const tick2 = await runAutomationTick({ pool, now: closed });
+    assert.equal(tick2.ran, false);
+    assert.equal((await listSlotsByDate("2026-11-16", pool)).length, 0);
+
+    // Persisted pending rows are not claimed once the window has <5 min left
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-window",
+          scheduled_at: new Date("2026-11-16T10:00:00.000Z"),
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+        },
+      ],
+      pool
+    );
+    const tick3 = await runAutomationTick({ pool, now: almostClosed });
+    assert.equal(tick3.ran, false);
+    const [stillPending] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(stillPending.status, "pending");
+    assert.equal(stillPending.attempts, 0);
   });
 });

@@ -11,7 +11,7 @@ import {
   getDispatchEvents,
 } from "../dispatch/service.js";
 import type { DispatchResult } from "../dispatch/schemas.js";
-import { ensureDailyPlan, resolvePlannedChannel } from "./planner.js";
+import { loadDailyPlan, resolvePlannedChannel } from "./planner.js";
 import { localDateString } from "./time.js";
 import { resolveAutomationTimezone } from "./windows.js";
 import {
@@ -19,7 +19,7 @@ import {
   expireAwaitingApprovalSlots,
   failStaleRunningSlots,
   updateSlot,
-  type AutoPostSlot,
+  type RoutineSlot,
   type SlotChannel,
 } from "./slots.js";
 import {
@@ -77,7 +77,7 @@ export function resetTickerBusy(): void {
 }
 
 async function handleRetry(
-  slot: AutoPostSlot,
+  slot: RoutineSlot,
   errorMessage: string,
   now: Date,
   pool: Pool
@@ -110,7 +110,7 @@ async function handleRetry(
  * Executes a single claimed slot according to spec §5.4.
  */
 export async function executeSlot(
-  slot: AutoPostSlot,
+  slot: RoutineSlot,
   options: RunAutomationTickOptions & { pool: Pool; now: Date }
 ): Promise<void> {
   const pool = options.pool;
@@ -147,7 +147,6 @@ export async function executeSlot(
     await updateSlot(
       slot.id,
       {
-        channel: "social",
         status: "skipped",
         last_error: "provider não suportado nesta fase",
         finished_at: now,
@@ -155,10 +154,6 @@ export async function executeSlot(
       pool
     );
     return;
-  }
-
-  if (slot.channel !== channel) {
-    await updateSlot(slot.id, { channel }, pool);
   }
 
   // 3. If slot.run_id exists, inspect run
@@ -177,7 +172,6 @@ export async function executeSlot(
         await updateSlot(
           slot.id,
           {
-            channel,
             status: "done",
             finished_at: now,
           },
@@ -190,7 +184,6 @@ export async function executeSlot(
         await updateSlot(
           slot.id,
           {
-            channel,
             status: "skipped",
             last_error: "carrossel já publicado",
             finished_at: now,
@@ -221,11 +214,7 @@ export async function executeSlot(
 
     try {
       run = await generateFn({ accountId: slot.account_id, pool, now });
-      await pool.query(
-        `UPDATE carousel_runs SET auto_post_slot_id = $1 WHERE id = $2`,
-        [slot.id, run.id]
-      );
-      await updateSlot(slot.id, { channel, run_id: run.id }, pool);
+      await updateSlot(slot.id, { run_id: run.id }, pool);
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
       await notifyFn(
@@ -280,7 +269,6 @@ export async function executeSlot(
       await updateSlot(
         slot.id,
         {
-          channel: "telegram",
           status: "done",
           finished_at: now,
         },
@@ -342,7 +330,6 @@ export async function executeSlot(
       await updateSlot(
         slot.id,
         {
-          channel: "zernio",
           status: "done",
           finished_at: now,
         },
@@ -384,21 +371,19 @@ export async function runAutomationTick(
   const pool = options.pool || getPool();
   const now = options.now || new Date();
 
-  // 1. If auto_dispatch_enabled is false -> ensureDailyPlan and return { ran: false }
+  // 1. If auto_dispatch_enabled is false -> expire approvals and return { ran: false }
   const autoDispatchSetting = await getSetting<boolean>(
     "auto_dispatch_enabled",
     pool
   );
   if (autoDispatchSetting !== true) {
     await expireAwaitingApprovalSlots({ now }, pool);
-    await ensureDailyPlan({ pool, now });
     return { ran: false };
   }
 
-  // 2. If tickerBusy or getJobStatus().busy -> run expiry & daily plan maintenance, then return { ran: false, reason: "busy" }
+  // 2. If tickerBusy or getJobStatus().busy -> run expiry, then return { ran: false, reason: "busy" }
   if (tickerBusy || getJobStatus().busy) {
     await expireAwaitingApprovalSlots({ now }, pool);
-    await ensureDailyPlan({ pool, now });
     return { ran: false, reason: "busy" };
   }
 
@@ -417,13 +402,15 @@ export async function runAutomationTick(
 
     // 4. withJobLock
     return await withJobLock(async () => {
-      await ensureDailyPlan({ pool, now });
-
       const allSettings = await getAllSettings(pool);
       const tz = resolveAutomationTimezone(allSettings);
       const slotDate = localDateString(now, tz);
 
-      const slot = await claimNextSlot({ now, slotDate }, pool);
+      const dailyPlan = await loadDailyPlan({ date: slotDate, pool, now });
+      const slot = await claimNextSlot(
+        { now, plan: dailyPlan.slots, slotDate },
+        pool
+      );
       if (!slot) {
         return { ran: false };
       }

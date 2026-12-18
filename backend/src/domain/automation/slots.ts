@@ -1,53 +1,28 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { getAllSettings } from "../settings/store.js";
-import { resolveAutomationTimezone } from "./windows.js";
 import { localDateString } from "./time.js";
+import {
+  loadDailyPlan,
+  resolveAutoDispatchEnabled,
+  resolvePlannedChannel,
+} from "./planner.js";
+import { resolveAutomationTimezone } from "./windows.js";
+import type {
+  PlannedSlot,
+  RoutineSlot,
+  SlotChannel,
+  SlotStatus,
+} from "./types.js";
 
-export type SlotStatus =
-  | "pending"
-  | "running"
-  | "awaiting_approval"
-  | "done"
-  | "failed"
-  | "skipped";
-
-export type SlotChannel = "zernio" | "telegram" | "social";
-
-export interface AutoPostSlot {
-  id: string;
-  slot_date: string;
-  window_id: string;
-  account_id: string;
-  channel: SlotChannel;
-  scheduled_at: Date;
-  window_end: Date;
-  status: SlotStatus;
-  attempts: number;
-  run_id: string | null;
-  last_error: string | null;
-  started_at: Date | null;
-  approved_at: Date | null;
-  finished_at: Date | null;
-  created_at: Date;
-  updated_at: Date;
-}
-
-export interface InsertSlotInput {
-  id?: string;
-  slot_date: string;
-  window_id: string;
-  account_id: string;
-  channel: SlotChannel;
-  scheduled_at: Date;
-  window_end: Date;
-  status?: SlotStatus;
-  last_error?: string | null;
-  finished_at?: Date | null;
-}
+export type {
+  PlannedSlot,
+  RoutineSlot,
+  SlotChannel,
+  SlotStatus,
+} from "./types.js";
 
 export interface UpdateSlotInput {
-  channel?: SlotChannel;
   status?: SlotStatus;
   scheduled_at?: Date;
   window_end?: Date;
@@ -59,7 +34,7 @@ export interface UpdateSlotInput {
   finished_at?: Date | null;
 }
 
-function mapSlotRow(row: any): AutoPostSlot {
+function mapSlotRow(row: any): RoutineSlot {
   let slotDate: string;
   if (typeof row.slot_date === "string") {
     slotDate = row.slot_date.substring(0, 10);
@@ -74,11 +49,10 @@ function mapSlotRow(row: any): AutoPostSlot {
     slot_date: slotDate,
     window_id: row.window_id,
     account_id: row.account_id,
-    channel: row.channel,
+    status: row.status,
+    attempts: Number(row.attempts),
     scheduled_at: new Date(row.scheduled_at),
     window_end: new Date(row.window_end),
-    status: row.status,
-    attempts: row.attempts,
     run_id: row.run_id ?? null,
     last_error: row.last_error ?? null,
     started_at: row.started_at ? new Date(row.started_at) : null,
@@ -90,77 +64,15 @@ function mapSlotRow(row: any): AutoPostSlot {
 }
 
 /**
- * Inserts a batch of slots using ON CONFLICT (slot_date, window_id, account_id) DO NOTHING.
- * Returns the number of successfully created rows.
- */
-export async function insertSlots(
-  slots: InsertSlotInput[],
-  poolInstance?: Pool
-): Promise<number> {
-  if (slots.length === 0) return 0;
-  const p = poolInstance || getPool();
-
-  let insertedCount = 0;
-  for (const s of slots) {
-    const res = await p.query(
-      `INSERT INTO auto_post_slots (
-        slot_date, window_id, account_id, channel, scheduled_at, window_end,
-        status, last_error, finished_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-      ON CONFLICT (slot_date, window_id, account_id) DO NOTHING
-      RETURNING id`,
-      [
-        s.slot_date,
-        s.window_id,
-        s.account_id,
-        s.channel,
-        s.scheduled_at,
-        s.window_end,
-        s.status || "pending",
-        s.last_error ?? null,
-        s.finished_at ?? null,
-      ]
-    );
-    if ((res.rowCount ?? 0) > 0) {
-      insertedCount++;
-    }
-  }
-
-  return insertedCount;
-}
-
-/**
- * Expires pending slots that have passed window_end or have slot_date prior to today.
- * Sets status='skipped', last_error='janela encerrada', finished_at=now, updated_at=now.
- */
-export async function expireOverduePendingSlots(
-  options: { now: Date; today: string },
-  poolInstance?: Pool
-): Promise<number> {
-  const p = poolInstance || getPool();
-  const res = await p.query(
-    `UPDATE auto_post_slots
-     SET status = 'skipped',
-         last_error = 'janela encerrada',
-         finished_at = $1,
-         updated_at = $1
-     WHERE status = 'pending'
-       AND (window_end < $1 OR slot_date < $2::date)`,
-    [options.now, options.today]
-  );
-  return res.rowCount ?? 0;
-}
-
-/**
- * Lists all slots for a given date sorted by scheduled_at ascending.
+ * Lists persisted slots for a given date sorted by scheduled_at ascending.
  */
 export async function listSlotsByDate(
   slotDate: string,
   poolInstance?: Pool
-): Promise<AutoPostSlot[]> {
+): Promise<RoutineSlot[]> {
   const p = poolInstance || getPool();
   const res = await p.query(
-    `SELECT * FROM auto_post_slots
+    `SELECT * FROM routine_slots
      WHERE slot_date = $1::date
      ORDER BY scheduled_at ASC, id ASC`,
     [slotDate]
@@ -169,15 +81,15 @@ export async function listSlotsByDate(
 }
 
 /**
- * Gets a slot by its primary key ID.
+ * Gets a persisted slot by its primary key ID.
  */
 export async function getSlotById(
   id: string,
   poolInstance?: Pool
-): Promise<AutoPostSlot | null> {
+): Promise<RoutineSlot | null> {
   const p = poolInstance || getPool();
   const res = await p.query(
-    `SELECT * FROM auto_post_slots WHERE id = $1 LIMIT 1`,
+    `SELECT * FROM routine_slots WHERE id = $1 LIMIT 1`,
     [id]
   );
   if (!res.rows[0]) return null;
@@ -185,22 +97,18 @@ export async function getSlotById(
 }
 
 /**
- * Updates a slot by ID.
+ * Updates a persisted slot by ID.
  */
 export async function updateSlot(
   id: string,
   updates: UpdateSlotInput,
   poolInstance?: Pool
-): Promise<AutoPostSlot | null> {
+): Promise<RoutineSlot | null> {
   const p = poolInstance || getPool();
   const setClauses: string[] = ["updated_at = NOW()"];
   const values: any[] = [id];
   let idx = 2;
 
-  if (updates.channel !== undefined) {
-    setClauses.push(`channel = $${idx++}`);
-    values.push(updates.channel);
-  }
   if (updates.status !== undefined) {
     setClauses.push(`status = $${idx++}`);
     values.push(updates.status);
@@ -239,7 +147,7 @@ export async function updateSlot(
   }
 
   const query = `
-    UPDATE auto_post_slots
+    UPDATE routine_slots
     SET ${setClauses.join(", ")}
     WHERE id = $1
     RETURNING *
@@ -250,28 +158,100 @@ export async function updateSlot(
 }
 
 /**
- * Atomically claims the next pending slot for execution using FOR UPDATE SKIP LOCKED.
+ * Claims the next due slot from the derived daily plan, persisting state only
+ * when a slot is actually claimed (pending retry row or new running row).
  */
 export async function claimNextSlot(
-  options: { now: Date; slotDate: string },
+  options: { now: Date; plan: PlannedSlot[]; slotDate: string },
   poolInstance?: Pool
-): Promise<AutoPostSlot | null> {
+): Promise<RoutineSlot | null> {
   const p = poolInstance || getPool();
-  const res = await p.query(
-    `UPDATE auto_post_slots
-     SET status = 'running', started_at = $1, attempts = attempts + 1, updated_at = $1
-     WHERE id = (
-       SELECT id FROM auto_post_slots
-       WHERE status = 'pending' AND scheduled_at <= $1 AND slot_date = $2::date
-       ORDER BY scheduled_at ASC
-       FOR UPDATE SKIP LOCKED
-       LIMIT 1
-     )
-     RETURNING *`,
-    [options.now, options.slotDate]
-  );
-  if (!res.rows[0]) return null;
-  return mapSlotRow(res.rows[0]);
+  const now = options.now;
+  const slotDate = options.slotDate;
+
+  const persisted = await listSlotsByDate(slotDate, p);
+  const existingByKey = new Map<string, RoutineSlot>();
+  for (const row of persisted) {
+    existingByKey.set(`${row.window_id}|${row.account_id}`, row);
+  }
+
+  const candidates: Array<{
+    planned: PlannedSlot;
+    existing?: RoutineSlot;
+    effectiveTime: Date;
+  }> = [];
+
+  for (const planned of options.plan) {
+    const existing = existingByKey.get(
+      `${planned.window_id}|${planned.account_id}`
+    );
+    if (existing && existing.status !== "pending") continue;
+    candidates.push({
+      planned,
+      existing,
+      effectiveTime: existing ? existing.scheduled_at : planned.scheduled_at,
+    });
+  }
+
+  candidates.sort((a, b) => {
+    const timeDiff = a.effectiveTime.getTime() - b.effectiveTime.getTime();
+    if (timeDiff !== 0) return timeDiff;
+    const accountDiff = a.planned.account_id.localeCompare(b.planned.account_id);
+    if (accountDiff !== 0) return accountDiff;
+    return a.planned.window_id.localeCompare(b.planned.window_id);
+  });
+
+  for (const candidate of candidates) {
+    const { planned, existing } = candidate;
+
+    if (existing) {
+      if (existing.scheduled_at.getTime() > now.getTime()) continue;
+      if (existing.window_end.getTime() - now.getTime() < 5 * 60 * 1000) {
+        continue;
+      }
+
+      const res = await p.query(
+        `UPDATE routine_slots
+         SET status = 'running',
+             attempts = attempts + 1,
+             started_at = $1,
+             updated_at = $1
+         WHERE id = $2
+           AND status = 'pending'
+           AND scheduled_at <= $1
+           AND window_end - $1 >= interval '5 minutes'
+         RETURNING *`,
+        [now, existing.id]
+      );
+      if (res.rows[0]) return mapSlotRow(res.rows[0]);
+      continue;
+    }
+
+    if (planned.scheduled_at.getTime() > now.getTime()) continue;
+    if (planned.window_end.getTime() - now.getTime() < 5 * 60 * 1000) {
+      continue;
+    }
+
+    const res = await p.query(
+      `INSERT INTO routine_slots (
+         slot_date, window_id, account_id, status, attempts,
+         scheduled_at, window_end, started_at, updated_at
+       ) VALUES ($1, $2, $3, 'running', 1, $4, $5, $6, $6)
+       ON CONFLICT (slot_date, window_id, account_id) DO NOTHING
+       RETURNING *`,
+      [
+        slotDate,
+        planned.window_id,
+        planned.account_id,
+        planned.scheduled_at,
+        planned.window_end,
+        now,
+      ]
+    );
+    if (res.rows[0]) return mapSlotRow(res.rows[0]);
+  }
+
+  return null;
 }
 
 export async function expireAwaitingApprovalSlots(
@@ -280,7 +260,7 @@ export async function expireAwaitingApprovalSlots(
 ): Promise<number> {
   const p = poolInstance || getPool();
   const res = await p.query(
-    `UPDATE auto_post_slots
+    `UPDATE routine_slots
      SET status = 'skipped',
          last_error = 'aprovação expirada',
          finished_at = $1,
@@ -305,7 +285,7 @@ export async function failStaleRunningSlots(
   const now = options.now || new Date();
   if (options.isBoot) {
     const res = await p.query(
-      `UPDATE auto_post_slots
+      `UPDATE routine_slots
        SET status = 'failed',
            last_error = 'processo reiniciou durante a execução',
            finished_at = $1,
@@ -319,7 +299,7 @@ export async function failStaleRunningSlots(
   const timeoutMinutes = options.timeoutMinutes ?? 15;
   const cutoff = new Date(now.getTime() - timeoutMinutes * 60 * 1000);
   const res = await p.query(
-    `UPDATE auto_post_slots
+    `UPDATE routine_slots
      SET status = 'failed',
          last_error = 'execução travada',
          finished_at = $1,
@@ -332,17 +312,16 @@ export async function failStaleRunningSlots(
 }
 
 /**
- * Gets a slot linked to a carousel run either by slot.run_id or carousel_runs.auto_post_slot_id.
+ * Gets a persisted slot linked to a carousel run via routine_slots.run_id.
  */
 export async function getSlotByRunId(
   runId: string,
   poolInstance?: Pool
-): Promise<AutoPostSlot | null> {
+): Promise<RoutineSlot | null> {
   const p = poolInstance || getPool();
   const res = await p.query(
-    `SELECT * FROM auto_post_slots
+    `SELECT * FROM routine_slots
      WHERE run_id = $1
-        OR id = (SELECT auto_post_slot_id FROM carousel_runs WHERE id = $1)
      LIMIT 1`,
     [runId]
   );
@@ -356,7 +335,7 @@ export async function getSlotByRunId(
  * - Otherwise: sets failed, finished_at = now.
  */
 export async function handleSlotRetry(
-  slot: AutoPostSlot,
+  slot: RoutineSlot,
   errorMessage: string,
   now: Date,
   poolInstance?: Pool
@@ -426,40 +405,30 @@ export function isValidDateString(s: string): boolean {
   );
 }
 
+const MIN_CLAIM_MARGIN_MS = 5 * 60 * 1000;
+
 export async function getAutomationSchedule(
-  options: { date?: string; pool?: Pool } = {}
+  options: { date?: string; pool?: Pool; now?: Date } = {}
 ): Promise<AutomationScheduleResponse> {
   const p = options.pool || getPool();
+  const now = options.now || new Date();
   const allSettings = await getAllSettings(p);
 
   const tz = resolveAutomationTimezone(allSettings);
+  const enabled = resolveAutoDispatchEnabled(allSettings);
 
-  const autoDispatchVal = allSettings.auto_dispatch_enabled;
-  let enabled = false;
-  if (typeof autoDispatchVal === "boolean") {
-    enabled = autoDispatchVal;
-  } else if (typeof autoDispatchVal === "string") {
-    enabled = autoDispatchVal.toLowerCase() === "true";
-  } else if (
-    typeof autoDispatchVal === "object" &&
-    autoDispatchVal !== null &&
-    "enabled" in autoDispatchVal
-  ) {
-    enabled = Boolean(autoDispatchVal.enabled);
-  } else if (autoDispatchVal) {
-    enabled = Boolean(autoDispatchVal);
-  }
+  const today = localDateString(now, tz);
+  const dateStr = options.date || today;
 
-  const dateStr = options.date || localDateString(new Date(), tz);
-
-  const res = await p.query(
+  const persistedRes = await p.query(
     `SELECT
        s.id,
        s.window_id,
        s.account_id,
        COALESCE(NULLIF(a.display_name, ''), a.id, s.account_id) AS account_display_name,
        COALESCE(a.enabled, true) AS account_enabled,
-       s.channel,
+       a.external_account_id,
+       a.social_provider,
        s.scheduled_at,
        s.window_end,
        s.status,
@@ -468,7 +437,7 @@ export async function getAutomationSchedule(
        r.status AS run_status,
        tp.publish_status AS post_status,
        s.last_error
-     FROM auto_post_slots s
+     FROM routine_slots s
      LEFT JOIN accounts a ON a.id = s.account_id
      LEFT JOIN carousel_runs r ON r.id = s.run_id
      LEFT JOIN tiktok_posts tp ON tp.run_id = s.run_id
@@ -477,22 +446,100 @@ export async function getAutomationSchedule(
     [dateStr]
   );
 
-  const slots: AutomationScheduleSlot[] = res.rows.map((row) => ({
-    id: row.id,
-    window_id: row.window_id,
-    account_id: row.account_id,
-    account_display_name: row.account_display_name,
-    account_enabled: Boolean(row.account_enabled),
-    channel: row.channel,
-    scheduled_at: new Date(row.scheduled_at).toISOString(),
-    window_end: new Date(row.window_end).toISOString(),
-    status: row.status,
-    attempts: Number(row.attempts),
-    run_id: row.run_id ?? null,
-    run_status: row.run_status ?? null,
-    post_status: row.post_status ?? null,
-    last_error: row.last_error ?? null,
-  }));
+  const persistedSlots: AutomationScheduleSlot[] = persistedRes.rows.map(
+    (row) => ({
+      id: row.id,
+      window_id: row.window_id,
+      account_id: row.account_id,
+      account_display_name: row.account_display_name,
+      account_enabled: Boolean(row.account_enabled),
+      channel: resolvePlannedChannel({
+        external_account_id: row.external_account_id,
+        social_provider: row.social_provider,
+      }),
+      scheduled_at: new Date(row.scheduled_at).toISOString(),
+      window_end: new Date(row.window_end).toISOString(),
+      status: row.status,
+      attempts: Number(row.attempts),
+      run_id: row.run_id ?? null,
+      run_status: row.run_status ?? null,
+      post_status: row.post_status ?? null,
+      last_error: row.last_error ?? null,
+    })
+  );
+
+  // Past dates return only persisted state; never recalculate history with
+  // the current configuration.
+  if (dateStr < today) {
+    return {
+      date: dateStr,
+      timezone: tz,
+      enabled,
+      slots: persistedSlots,
+    };
+  }
+
+  const dailyPlan = await loadDailyPlan({ date: dateStr, pool: p, now });
+
+  const persistedByKey = new Map<string, AutomationScheduleSlot>();
+  for (const slot of persistedSlots) {
+    persistedByKey.set(`${slot.window_id}|${slot.account_id}`, slot);
+  }
+
+  const slots: AutomationScheduleSlot[] = [];
+  const usedPersistedKeys = new Set<string>();
+
+  for (const planned of dailyPlan.slots) {
+    const key = `${planned.window_id}|${planned.account_id}`;
+    const existing = persistedByKey.get(key);
+    if (existing) {
+      slots.push(existing);
+      usedPersistedKeys.add(key);
+      continue;
+    }
+
+    let status: SlotStatus = "pending";
+    let lastError: string | null = null;
+    const remainingMs = planned.window_end.getTime() - now.getTime();
+    if (remainingMs <= 0) {
+      status = "skipped";
+      lastError = "janela encerrada";
+    } else if (remainingMs < MIN_CLAIM_MARGIN_MS) {
+      status = "skipped";
+      lastError = "janela sem tempo hábil";
+    }
+
+    slots.push({
+      id: `planned:${dateStr}:${planned.window_id}:${planned.account_id}`,
+      window_id: planned.window_id,
+      account_id: planned.account_id,
+      account_display_name: planned.account_display_name,
+      account_enabled: planned.account_enabled,
+      channel: planned.channel,
+      scheduled_at: planned.scheduled_at.toISOString(),
+      window_end: planned.window_end.toISOString(),
+      status,
+      attempts: 0,
+      run_id: null,
+      run_status: null,
+      post_status: null,
+      last_error: lastError,
+    });
+  }
+
+  for (const slot of persistedSlots) {
+    const key = `${slot.window_id}|${slot.account_id}`;
+    if (!usedPersistedKeys.has(key)) {
+      slots.push(slot);
+    }
+  }
+
+  slots.sort((a, b) => {
+    const timeDiff =
+      new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return a.id.localeCompare(b.id);
+  });
 
   return {
     date: dateStr,
@@ -501,4 +548,3 @@ export async function getAutomationSchedule(
     slots,
   };
 }
-

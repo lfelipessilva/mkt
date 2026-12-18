@@ -34,7 +34,6 @@ function mapCarouselRunRow(row: any): CarouselRun {
   return {
     id: row.id,
     job_id: row.job_id ?? null,
-    auto_post_slot_id: row.auto_post_slot_id ?? null,
     account_id: row.account_id,
     account_role: row.account_role,
     archetype_title: row.archetype_title,
@@ -134,7 +133,7 @@ export async function getCarouselRun(
 ): Promise<CarouselRun | null> {
   const p = poolInstance || getPool();
   const result = await p.query(
-    `SELECT carousel_runs.id, carousel_runs.job_id, carousel_runs.auto_post_slot_id,
+    `SELECT carousel_runs.id, carousel_runs.job_id,
             carousel_runs.account_id, carousel_runs.account_role,
             carousel_runs.archetype_title, carousel_runs.bait_body,
             carousel_runs.bait_family, carousel_runs.bait_seed,
@@ -272,7 +271,7 @@ export async function listCarouselRuns(
   const offsetClause = filters.offset ? `OFFSET ${Number(filters.offset)}` : "";
 
   const query = `
-    SELECT carousel_runs.id, carousel_runs.job_id, carousel_runs.auto_post_slot_id,
+    SELECT carousel_runs.id, carousel_runs.job_id,
            carousel_runs.account_id, carousel_runs.account_role,
            carousel_runs.archetype_title, carousel_runs.bait_body,
            carousel_runs.bait_family, carousel_runs.bait_seed,

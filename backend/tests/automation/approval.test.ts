@@ -15,11 +15,8 @@ import {
   getCarouselRun,
 } from "../../src/domain/runs/store.js";
 import {
-  insertSlots,
-  listSlotsByDate,
   getSlotById,
   updateSlot,
-  type AutoPostSlot,
 } from "../../src/domain/automation/slots.js";
 import { setSocialPublisherProvider } from "../../src/domain/dispatch/service.js";
 import type { SocialPublisherProvider } from "../../src/domain/social/types.js";
@@ -65,7 +62,7 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     setSocialPublisherProvider(null);
     try {
       await pool.query(
-        "TRUNCATE auto_post_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
+        "TRUNCATE routine_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
       );
     } catch {}
     if (app) await app.close();
@@ -91,14 +88,14 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     });
 
     await pool.query(
-      "TRUNCATE auto_post_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
+      "TRUNCATE routine_slots, dispatch_events, carousel_runs, accounts, app_settings CASCADE;"
     );
   });
 
   async function createTestRunAndSlot(options: {
     accountId: string;
     windowEnd?: Date;
-    slotStatus?: AutoPostSlot["status"];
+    slotStatus?: "pending" | "running" | "awaiting_approval" | "done" | "failed" | "skipped";
     lastError?: string;
   }) {
     const accountId = options.accountId;
@@ -146,32 +143,25 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     const now = new Date();
     const windowEnd = options.windowEnd || new Date(Date.now() + 2 * 60 * 60 * 1000);
 
-    await insertSlots(
+    const inserted = await pool.query(
+      `INSERT INTO routine_slots (
+         slot_date, window_id, account_id, status, attempts, scheduled_at,
+         window_end, run_id, last_error
+       ) VALUES ($1, 'morning', $2, $3, 0, $4, $5, $6, $7)
+       RETURNING id`,
       [
-        {
-          slot_date: now.toISOString().substring(0, 10),
-          window_id: "morning",
-          account_id: accountId,
-          channel: "zernio",
-          scheduled_at: now,
-          window_end: windowEnd,
-          status: options.slotStatus || "awaiting_approval",
-          last_error: options.lastError || null,
-        },
-      ],
-      pool
+        now.toISOString().substring(0, 10),
+        accountId,
+        options.slotStatus || "awaiting_approval",
+        now,
+        windowEnd,
+        run.id,
+        options.lastError || null,
+      ]
     );
+    const slot = (await getSlotById(inserted.rows[0].id, pool))!;
 
-    const slots = await listSlotsByDate(now.toISOString().substring(0, 10), pool);
-    const slot = slots.find((s) => s.account_id === accountId)!;
-    // Link run <-> slot
-    await updateSlot(slot.id, { run_id: run.id }, pool);
-    await pool.query(
-      `UPDATE carousel_runs SET auto_post_slot_id = $1 WHERE id = $2`,
-      [slot.id, run.id]
-    );
-
-    return { run, slot: (await getSlotById(slot.id, pool))! };
+    return { run, slot };
   }
 
   // =========================================================================
