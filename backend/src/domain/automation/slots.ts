@@ -158,8 +158,42 @@ export async function updateSlot(
 }
 
 /**
+ * Expires persisted pending slots (including retry rows) that can no longer be
+ * claimed: closed windows and windows with less than 5 minutes remaining.
+ */
+export async function expirePendingSlots(
+  options: { now: Date; slotDate?: string },
+  poolInstance?: Pool
+): Promise<number> {
+  const p = poolInstance || getPool();
+  const params: any[] = [options.now];
+  let dateFilter = "";
+  if (options.slotDate) {
+    params.push(options.slotDate);
+    dateFilter = " AND slot_date = $2::date";
+  }
+  const res = await p.query(
+    `UPDATE routine_slots
+     SET status = 'skipped',
+         last_error = CASE
+           WHEN window_end <= $1::timestamptz THEN 'janela encerrada'
+           ELSE 'janela sem tempo hábil'
+         END,
+         finished_at = $1::timestamptz,
+         updated_at = $1::timestamptz
+     WHERE status = 'pending'
+       AND window_end < $1::timestamptz + interval '5 minutes'${dateFilter}`,
+    params
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
  * Claims the next due slot from the derived daily plan, persisting state only
  * when a slot is actually claimed (pending retry row or new running row).
+ * Persisted pending retry rows outside the current plan (removed/changed
+ * windows or accounts disabled after the retry was persisted) are also
+ * eligible and expire when their window closes or runs out of time.
  */
 export async function claimNextSlot(
   options: { now: Date; plan: PlannedSlot[]; slotDate: string },
@@ -169,6 +203,8 @@ export async function claimNextSlot(
   const now = options.now;
   const slotDate = options.slotDate;
 
+  await expirePendingSlots({ now, slotDate }, p);
+
   const persisted = await listSlotsByDate(slotDate, p);
   const existingByKey = new Map<string, RoutineSlot>();
   for (const row of persisted) {
@@ -176,29 +212,46 @@ export async function claimNextSlot(
   }
 
   const candidates: Array<{
-    planned: PlannedSlot;
+    planned?: PlannedSlot;
     existing?: RoutineSlot;
+    account_id: string;
+    window_id: string;
     effectiveTime: Date;
   }> = [];
+  const planKeys = new Set<string>();
 
   for (const planned of options.plan) {
-    const existing = existingByKey.get(
-      `${planned.window_id}|${planned.account_id}`
-    );
+    const key = `${planned.window_id}|${planned.account_id}`;
+    planKeys.add(key);
+    const existing = existingByKey.get(key);
     if (existing && existing.status !== "pending") continue;
     candidates.push({
       planned,
       existing,
+      account_id: planned.account_id,
+      window_id: planned.window_id,
       effectiveTime: existing ? existing.scheduled_at : planned.scheduled_at,
+    });
+  }
+
+  for (const row of persisted) {
+    if (row.status !== "pending") continue;
+    const key = `${row.window_id}|${row.account_id}`;
+    if (planKeys.has(key)) continue;
+    candidates.push({
+      existing: row,
+      account_id: row.account_id,
+      window_id: row.window_id,
+      effectiveTime: row.scheduled_at,
     });
   }
 
   candidates.sort((a, b) => {
     const timeDiff = a.effectiveTime.getTime() - b.effectiveTime.getTime();
     if (timeDiff !== 0) return timeDiff;
-    const accountDiff = a.planned.account_id.localeCompare(b.planned.account_id);
+    const accountDiff = a.account_id.localeCompare(b.account_id);
     if (accountDiff !== 0) return accountDiff;
-    return a.planned.window_id.localeCompare(b.planned.window_id);
+    return a.window_id.localeCompare(b.window_id);
   });
 
   for (const candidate of candidates) {
@@ -226,6 +279,8 @@ export async function claimNextSlot(
       if (res.rows[0]) return mapSlotRow(res.rows[0]);
       continue;
     }
+
+    if (!planned) continue;
 
     if (planned.scheduled_at.getTime() > now.getTime()) continue;
     if (planned.window_end.getTime() - now.getTime() < 5 * 60 * 1000) {
@@ -407,6 +462,21 @@ export function isValidDateString(s: string): boolean {
 
 const MIN_CLAIM_MARGIN_MS = 5 * 60 * 1000;
 
+function withPendingWindowState(
+  slot: AutomationScheduleSlot,
+  now: Date
+): AutomationScheduleSlot {
+  if (slot.status !== "pending") return slot;
+  const remainingMs = new Date(slot.window_end).getTime() - now.getTime();
+  if (remainingMs <= 0) {
+    return { ...slot, status: "skipped", last_error: "janela encerrada" };
+  }
+  if (remainingMs < MIN_CLAIM_MARGIN_MS) {
+    return { ...slot, status: "skipped", last_error: "janela sem tempo hábil" };
+  }
+  return slot;
+}
+
 export async function getAutomationSchedule(
   options: { date?: string; pool?: Pool; now?: Date } = {}
 ): Promise<AutomationScheduleResponse> {
@@ -493,7 +563,7 @@ export async function getAutomationSchedule(
     const key = `${planned.window_id}|${planned.account_id}`;
     const existing = persistedByKey.get(key);
     if (existing) {
-      slots.push(existing);
+      slots.push(withPendingWindowState(existing, now));
       usedPersistedKeys.add(key);
       continue;
     }
@@ -530,7 +600,7 @@ export async function getAutomationSchedule(
   for (const slot of persistedSlots) {
     const key = `${slot.window_id}|${slot.account_id}`;
     if (!usedPersistedKeys.has(key)) {
-      slots.push(slot);
+      slots.push(withPendingWindowState(slot, now));
     }
   }
 

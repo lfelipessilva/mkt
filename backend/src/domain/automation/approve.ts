@@ -1,9 +1,11 @@
 import type { Pool } from "pg";
 import { getPool } from "../../shared/db/client.js";
 import { AppError } from "../../shared/errors.js";
+import { getAccount } from "../accounts/store.js";
 import { getCarouselRun } from "../runs/store.js";
 import type { CarouselRun } from "../runs/schemas.js";
 import { dispatchCarouselRun } from "../dispatch/service.js";
+import { resolvePlannedChannel } from "./planner.js";
 import type { DispatchResult } from "../dispatch/schemas.js";
 import {
   getSlotById,
@@ -188,7 +190,9 @@ export async function approveBufferRun(
     );
   }
 
-  // 7. Dispatch to Buffer
+  // 7. Dispatch using the channel derived from the account
+  const account = await getAccount(slot.account_id, pool);
+  const channel = resolvePlannedChannel(account ?? {});
   const dispatchFn: DispatchCarouselFn =
     options.dispatchFn ||
     (async (opts) =>
@@ -202,7 +206,7 @@ export async function approveBufferRun(
   try {
     const result = await dispatchFn({
       runId,
-      channel: "zernio",
+      channel,
       triggeredBy: "approval",
       pool,
     });

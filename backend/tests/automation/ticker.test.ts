@@ -1665,7 +1665,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(tick2.ran, false);
     assert.equal((await listSlotsByDate("2026-11-16", pool)).length, 0);
 
-    // Persisted pending rows are not claimed once the window has <5 min left
+    // Persisted pending rows with <5 min left are skipped, not left pending
     await insertRoutineSlots(
       [
         {
@@ -1680,8 +1680,280 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     );
     const tick3 = await runAutomationTick({ pool, now: almostClosed });
     assert.equal(tick3.ran, false);
-    const [stillPending] = await listSlotsByDate("2026-11-16", pool);
-    assert.equal(stillPending.status, "pending");
-    assert.equal(stillPending.attempts, 0);
+    const [skippedSoon] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(skippedSoon.status, "skipped");
+    assert.equal(skippedSoon.last_error, "janela sem tempo hábil");
+    assert.equal(skippedSoon.attempts, 0);
+    assert.ok(skippedSoon.finished_at);
+  });
+
+  it("uses the automation enabled resolver (string 'true' enables ticker)", async () => {
+    await upsertAccount(
+      {
+        id: "acc-enabled-string",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting("auto_post_windows", [{ id: "morning", start: "07:00", end: "09:00" }], pool);
+    await setSetting("auto_dispatch_enabled", "true", pool);
+    const now = new Date("2026-11-16T10:40:00.000Z");
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-enabled-string",
+          scheduled_at: now,
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+        },
+      ],
+      pool
+    );
+
+    const generateFn: GenerateCarouselFn = async (opts) =>
+      createTestRunInDb(opts.accountId);
+    const dispatchFn: DispatchCarouselFn = async (opts) => ({
+      event: {
+        id: "evt-string-enabled",
+        run_id: opts.runId,
+        channel: opts.channel,
+        status: "sent",
+        triggered_by: opts.triggeredBy || "auto_schedule",
+        request_payload: {},
+        response_payload: {},
+        sent_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      },
+      run: {} as any,
+    });
+
+    const tick = await runAutomationTick({ pool, now, generateFn, dispatchFn });
+    assert.equal(tick.ran, true);
+    const [slot] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(slot.status, "done");
+  });
+
+  it("expires persisted pending retry rows whose window closed or has <5 min left", async () => {
+    await upsertAccount(
+      {
+        id: "acc-retry-expire",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting(
+      "auto_post_windows",
+      [{ id: "morning", start: "07:00", end: "09:00" }],
+      pool
+    );
+
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-retry-expire",
+          scheduled_at: new Date("2026-11-16T10:50:00.000Z"),
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+          attempts: 1,
+          last_error: "falha anterior",
+        },
+      ],
+      pool
+    );
+
+    // Window ended at 12:00 UTC; retry row would previously stay pending forever
+    const closed = new Date("2026-11-16T12:05:00.000Z");
+    const tickClosed = await runAutomationTick({ pool, now: closed });
+    assert.equal(tickClosed.ran, false);
+    const [expired] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(expired.status, "skipped");
+    assert.equal(expired.last_error, "janela encerrada");
+    assert.equal(expired.attempts, 1);
+    assert.equal(expired.finished_at?.toISOString(), closed.toISOString());
+
+    // Reset to pending before the window ends and run with <5 min remaining
+    await updateSlot(
+      expired.id,
+      {
+        status: "pending",
+        scheduled_at: new Date("2026-11-16T10:50:00.000Z"),
+        last_error: "falha anterior",
+        finished_at: null,
+      },
+      pool
+    );
+    const almostClosed = new Date("2026-11-16T11:57:00.000Z");
+    const tickSoon = await runAutomationTick({ pool, now: almostClosed });
+    assert.equal(tickSoon.ran, false);
+    const [expiredSoon] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(expiredSoon.status, "skipped");
+    assert.equal(expiredSoon.last_error, "janela sem tempo hábil");
+    assert.equal(expiredSoon.attempts, 1);
+    assert.ok(expiredSoon.finished_at);
+  });
+
+  it("expires overdue pending retry rows even when auto_dispatch_enabled is off", async () => {
+    await upsertAccount(
+      {
+        id: "acc-retry-off",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting("auto_dispatch_enabled", false, pool);
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-retry-off",
+          scheduled_at: new Date("2026-11-16T10:50:00.000Z"),
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+          attempts: 1,
+        },
+      ],
+      pool
+    );
+
+    const tick = await runAutomationTick({
+      pool,
+      now: new Date("2026-11-16T12:05:00.000Z"),
+    });
+    assert.equal(tick.ran, false);
+    const [slot] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(slot.status, "skipped");
+    assert.equal(slot.last_error, "janela encerrada");
+  });
+
+  it("claims a persisted pending retry row whose window was removed from settings", async () => {
+    await upsertAccount(
+      {
+        id: "acc-retry-window",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting(
+      "auto_post_windows",
+      [{ id: "afternoon", start: "12:00", end: "14:00" }],
+      pool
+    );
+    const now = new Date("2026-11-16T10:40:00.000Z");
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-retry-window",
+          scheduled_at: now,
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+          attempts: 1,
+          last_error: "falha anterior",
+        },
+      ],
+      pool
+    );
+
+    const generateFn: GenerateCarouselFn = async (opts) =>
+      createTestRunInDb(opts.accountId);
+    const dispatchFn: DispatchCarouselFn = async (opts) => ({
+      event: {
+        id: "evt-retry-window",
+        run_id: opts.runId,
+        channel: opts.channel,
+        status: "sent",
+        triggered_by: opts.triggeredBy || "auto_schedule",
+        request_payload: {},
+        response_payload: {},
+        sent_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      },
+      run: {} as any,
+    });
+
+    const tick = await runAutomationTick({ pool, now, generateFn, dispatchFn });
+    assert.equal(tick.ran, true);
+
+    const [slot] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(slot.window_id, "morning");
+    assert.equal(slot.status, "done");
+    assert.equal(slot.attempts, 2);
+  });
+
+  it("claims a persisted pending retry row for an account disabled after the retry was saved", async () => {
+    await upsertAccount(
+      {
+        id: "acc-retry-disabled",
+        persona: "P1",
+        role: "single_woman",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+      },
+      pool
+    );
+    await setSetting(
+      "auto_post_windows",
+      [{ id: "morning", start: "07:00", end: "09:00" }],
+      pool
+    );
+    const now = new Date("2026-11-16T10:40:00.000Z");
+    await insertRoutineSlots(
+      [
+        {
+          slot_date: "2026-11-16",
+          window_id: "morning",
+          account_id: "acc-retry-disabled",
+          scheduled_at: now,
+          window_end: new Date("2026-11-16T12:00:00.000Z"),
+          attempts: 1,
+          last_error: "falha anterior",
+        },
+      ],
+      pool
+    );
+    await upsertAccount(
+      {
+        id: "acc-retry-disabled",
+        role: "single_woman",
+        persona: "P1",
+        enabled: false,
+        auto_post_enabled: true,
+      },
+      pool
+    );
+
+    let generateCalled = false;
+    const generateFn: GenerateCarouselFn = async () => {
+      generateCalled = true;
+      throw new Error("should not generate");
+    };
+
+    const tick = await runAutomationTick({ pool, now, generateFn });
+    assert.equal(tick.ran, true);
+    assert.equal(generateCalled, false);
+
+    const [slot] = await listSlotsByDate("2026-11-16", pool);
+    assert.equal(slot.status, "skipped");
+    assert.equal(slot.last_error, "conta desativada");
+    assert.equal(slot.attempts, 2);
   });
 });

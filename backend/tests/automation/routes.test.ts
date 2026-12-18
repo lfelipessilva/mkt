@@ -397,6 +397,11 @@ describe("Task 6: Schedule read API + settings validation", { timeout: 60000 }, 
       assert.equal(data.enabled, true);
       // Past date: only persisted rows, never recalculated plan
       assert.equal(data.slots.length, 2);
+      assert.ok(data.slots.every((s: any) => !s.id.startsWith("planned:")));
+      assert.deepEqual(
+        data.slots.map((s: any) => s.id).sort(),
+        [slot1Id, slot2Id].sort()
+      );
 
       const s1 = data.slots[0];
       assert.equal(s1.id, slot1Id);
@@ -424,6 +429,97 @@ describe("Task 6: Schedule read API + settings validation", { timeout: 60000 }, 
       assert.equal(s2.run_id, null);
       assert.equal(s2.run_status, null);
       assert.equal(s2.post_status, null);
+    });
+
+    it("returns no derived slots for a past date even with eligible accounts and settings", async () => {
+      const pastDate = "2026-11-16";
+      await setSetting("auto_dispatch_enabled", true, pool);
+      await setSetting("auto_post_timezone", TZ, pool);
+      await upsertAccount(
+        {
+          id: "acc_past_eligible",
+          display_name: "Elegível",
+          role: "single_woman",
+          enabled: true,
+          auto_post_enabled: true,
+        },
+        pool
+      );
+
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/v1/automation/schedule?date=${pastDate}`,
+        headers: authHeaders,
+      });
+
+      assert.equal(res.statusCode, 200);
+      const data = JSON.parse(res.body);
+      assert.equal(data.date, pastDate);
+      assert.equal(data.enabled, true);
+      assert.deepEqual(data.slots, []);
+
+      const countRes = await pool.query(
+        "SELECT COUNT(*)::int AS cnt FROM routine_slots WHERE slot_date = $1::date",
+        [pastDate]
+      );
+      assert.equal(countRes.rows[0].cnt, 0);
+    });
+
+    it("renders persisted pending retry rows as skipped after window close or with <5 min left", async () => {
+      const date = "2099-11-16";
+      await setSetting("auto_dispatch_enabled", true, pool);
+      await setSetting("auto_post_timezone", TZ, pool);
+      await setSetting("auto_post_count_per_day", 1, pool);
+      await setSetting(
+        "auto_post_windows",
+        [{ id: "morning", start: "07:00", end: "09:00" }],
+        pool
+      );
+      await upsertAccount(
+        {
+          id: "acc_retry_overlay",
+          display_name: "Retry",
+          role: "single_woman",
+          enabled: true,
+          auto_post_enabled: true,
+        },
+        pool
+      );
+
+      const slotId = await insertRoutineSlot({
+        slot_date: date,
+        window_id: "morning",
+        account_id: "acc_retry_overlay",
+        scheduled_at: zonedTimeToUtc(date, "07:17", TZ),
+        window_end: zonedTimeToUtc(date, "09:00", TZ),
+        status: "pending",
+        attempts: 1,
+        last_error: "falha anterior",
+      });
+
+      // 09:05 local: window closed
+      const closedNow = zonedTimeToUtc(date, "09:05", TZ);
+      let schedule = await getAutomationSchedule({ pool, date, now: closedNow });
+      let slot = schedule.slots.find((s) => s.id === slotId)!;
+      assert.ok(slot);
+      assert.equal(slot.status, "skipped");
+      assert.equal(slot.last_error, "janela encerrada");
+      assert.equal(slot.attempts, 1);
+
+      // 08:56 local: <5 min remaining
+      const almostClosedNow = zonedTimeToUtc(date, "08:56", TZ);
+      schedule = await getAutomationSchedule({ pool, date, now: almostClosedNow });
+      slot = schedule.slots.find((s) => s.id === slotId)!;
+      assert.equal(slot.status, "skipped");
+      assert.equal(slot.last_error, "janela sem tempo hábil");
+      assert.equal(slot.attempts, 1);
+
+      // Schedule read stays read-only (row remains pending in DB)
+      const raw = await pool.query(
+        "SELECT status FROM routine_slots WHERE id = $1",
+        [slotId]
+      );
+      assert.equal(raw.rows[0].status, "pending");
     });
   });
 

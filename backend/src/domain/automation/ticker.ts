@@ -11,13 +11,19 @@ import {
   getDispatchEvents,
 } from "../dispatch/service.js";
 import type { DispatchResult } from "../dispatch/schemas.js";
-import { loadDailyPlan, resolvePlannedChannel } from "./planner.js";
+import {
+  loadDailyPlan,
+  resolveAutoDispatchEnabled,
+  resolvePlannedChannel,
+} from "./planner.js";
 import { localDateString } from "./time.js";
 import { resolveAutomationTimezone } from "./windows.js";
 import {
   claimNextSlot,
   expireAwaitingApprovalSlots,
+  expirePendingSlots,
   failStaleRunningSlots,
+  handleSlotRetry,
   updateSlot,
   type RoutineSlot,
   type SlotChannel,
@@ -74,36 +80,6 @@ export function isTickerBusy(): boolean {
 
 export function resetTickerBusy(): void {
   tickerBusy = false;
-}
-
-async function handleRetry(
-  slot: RoutineSlot,
-  errorMessage: string,
-  now: Date,
-  pool: Pool
-): Promise<void> {
-  const retryTime = new Date(now.getTime() + 5 * 60 * 1000);
-  if (slot.attempts < 2 && retryTime.getTime() < slot.window_end.getTime()) {
-    await updateSlot(
-      slot.id,
-      {
-        status: "pending",
-        scheduled_at: retryTime,
-        last_error: errorMessage,
-      },
-      pool
-    );
-  } else {
-    await updateSlot(
-      slot.id,
-      {
-        status: "failed",
-        last_error: errorMessage,
-        finished_at: now,
-      },
-      pool
-    );
-  }
 }
 
 /**
@@ -222,7 +198,7 @@ export async function executeSlot(
         { account: account.id, reason: errorMsg },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
       return;
     }
 
@@ -295,7 +271,7 @@ export async function executeSlot(
         },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
   }
@@ -356,7 +332,7 @@ export async function executeSlot(
         },
         notifyOpts
       ).catch(() => {});
-      await handleRetry(slot, errorMsg, now, pool);
+      await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
   }
@@ -371,19 +347,25 @@ export async function runAutomationTick(
   const pool = options.pool || getPool();
   const now = options.now || new Date();
 
-  // 1. If auto_dispatch_enabled is false -> expire approvals and return { ran: false }
+  // 1. If auto_dispatch_enabled is false -> expire approvals/pending and return { ran: false }
   const autoDispatchSetting = await getSetting<boolean>(
     "auto_dispatch_enabled",
     pool
   );
-  if (autoDispatchSetting !== true) {
+  if (
+    !resolveAutoDispatchEnabled({
+      auto_dispatch_enabled: autoDispatchSetting,
+    })
+  ) {
     await expireAwaitingApprovalSlots({ now }, pool);
+    await expirePendingSlots({ now }, pool);
     return { ran: false };
   }
 
   // 2. If tickerBusy or getJobStatus().busy -> run expiry, then return { ran: false, reason: "busy" }
   if (tickerBusy || getJobStatus().busy) {
     await expireAwaitingApprovalSlots({ now }, pool);
+    await expirePendingSlots({ now }, pool);
     return { ran: false, reason: "busy" };
   }
 
@@ -399,6 +381,7 @@ export async function runAutomationTick(
       pool
     );
     await expireAwaitingApprovalSlots({ now }, pool);
+    await expirePendingSlots({ now }, pool);
 
     // 4. withJobLock
     return await withJobLock(async () => {
@@ -419,7 +402,7 @@ export async function runAutomationTick(
         await executeSlot(slot, { ...options, pool, now });
       } catch (err: any) {
         const errorMsg = err?.message || String(err);
-        await handleRetry(slot, errorMsg, now, pool).catch(() => {});
+        await handleSlotRetry(slot, errorMsg, now, pool).catch(() => {});
       }
       return { ran: true };
     });

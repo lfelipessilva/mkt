@@ -267,6 +267,48 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     assert.equal(dispatchCalled, 1, "dispatchFn must NOT be called again when already done");
   });
 
+  it("Item 22: resolves approval dispatch channel from account instead of hardcoding zernio", async () => {
+    const { run, slot } = await createTestRunAndSlot({
+      accountId: "acc-channel-resolve",
+    });
+    await upsertAccount(
+      {
+        id: "acc-channel-resolve",
+        role: "single_woman",
+        persona: "P1",
+        enabled: true,
+        auto_post_enabled: true,
+        external_account_id: null,
+        social_provider: null,
+      },
+      pool
+    );
+
+    let dispatchedChannel: string | null = null;
+    const dispatchFn: DispatchCarouselFn = async (opts) => {
+      dispatchedChannel = opts.channel;
+      return {
+        event: {
+          id: "evt-channel-resolve",
+          run_id: opts.runId,
+          channel: opts.channel,
+          status: "sent",
+          triggered_by: "approval",
+          request_payload: {},
+          response_payload: {},
+          sent_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+        },
+        run: run as any,
+      };
+    };
+
+    await approveBufferRun(run.id, { pool, dispatchFn });
+    assert.equal(dispatchedChannel, "telegram");
+    const after = await getSlotById(slot.id, pool);
+    assert.equal(after?.status, "done");
+  });
+
   it("Item 22: returns 409 slot_not_awaiting_approval when slot is failed or skipped", async () => {
     const { run } = await createTestRunAndSlot({
       accountId: "acc-failed-slot",
