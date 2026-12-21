@@ -42,11 +42,17 @@ Painel Web: `http://localhost:3000/`
 | `NODE_ENV` | Ambiente (`production`, `development`, `test`) | `production` |
 | `DATABASE_URL` | String de conexão do banco PostgreSQL | `postgresql://user:pass@localhost:5432/shipworm` |
 | `API_TOKEN` / `API_KEY` | Bearer token exigido nas rotas `/api/v1/*` | `your-secret-token` |
-| `AI_PROVIDER` | Provedor de IA para geração de copy (`deepseek`, `gemini`) | `deepseek` |
+| `AI_PROVIDER` | Provedor de IA para geração de copy (`deepseek`, `gemini`, `opencode`) | `deepseek` |
+| `AI_PROVIDER_ORDER` | Ordem de provedores com fallback, separada por vírgula (tem precedência sobre `AI_PROVIDER`) | `deepseek,gemini` |
 | `DEEPSEEK_API_KEY` | Chave de API DeepSeek para geração de copy | *(obrigatório se AI_PROVIDER=deepseek)* |
 | `DEEPSEEK_MODEL` | Modelo DeepSeek utilizado | `deepseek-chat` |
+| `DEEPSEEK_VISION_MODEL` | Modelo DeepSeek com visão para nomeação de imagens | *(opcional)* |
 | `GEMINI_API_KEY` | Chave de API Google Gemini (alternativa) | *(obrigatório se AI_PROVIDER=gemini)* |
 | `GEMINI_MODEL` | Modelo Gemini utilizado | `gemini-2.5-flash` |
+| `OPENCODE_API_KEY` | Chave de API do OpenCode Go/Console (texto e visão) | *(obrigatório se AI_PROVIDER_ORDER incluir `opencode`)* |
+| `OPENCODE_MODEL` | Modelo OpenCode utilizado para texto e visão | `deepseek-v4.1-flash` |
+| `OPENCODE_VISION_MODEL` | Modelo OpenCode com visão (fallback: `OPENCODE_MODEL`) | *(opcional)* |
+| `OPENCODE_BASE_URL` | Base URL OpenAI-compatible do OpenCode | `https://opencode.ai/inference/go/openai/v1` |
 | `TELEGRAM_BOT_TOKEN` | Token do Bot Telegram | *(opcional)* |
 | `TELEGRAM_CHAT_ID` | Chat ID padrão de destino para envios do Telegram | *(opcional)* |
 | `TELEGRAM_NOTIFY_CHAT_ID` | Chat ID específico para notificações de automação e botões de aprovação (fallback para `TELEGRAM_CHAT_ID`) | `1234567` *(opcional)* |
@@ -104,7 +110,7 @@ Os carrosséis gerados (slides renderizados e `meta.json`) são armazenados de f
 
 O upload é sempre rápido: a imagem é comprimida (opcionalmente), gravada no Silo com um nome seguro (ex.: `img_1234.jpg`) e indexada em `media_assets`. Quando a opção **Nomear com IA** está marcada, o asset entra na fila `ai_name_status = 'pending'`.
 
-Um worker em background (`namePendingMediaJob`) roda de acordo com `MEDIA_NAMING_CRON_SCHEDULE` (padrão `0 3,15 * * *`, duas vezes ao dia). Ele baixa cada imagem pendente do Silo, consulta o Gemini Vision, renomeia o objeto no Silo e atualiza `storage_path`/`filename` na mesma linha, preservando as referências por `media_id`. Assets que já estão com o nome correto apenas saem da fila; falhas são registradas em `ai_name_error` e o asset deixa de ser tentado após `MEDIA_NAMING_MAX_ATTEMPTS`.
+Um worker em background (`namePendingMediaJob`) roda de acordo com `MEDIA_NAMING_CRON_SCHEDULE` (padrão `0 3,15 * * *`, duas vezes ao dia). Ele baixa cada imagem pendente do Silo, consulta o provedor de visão configurado (`AI_PROVIDER_ORDER`, com fallback entre OpenCode, DeepSeek vision e Gemini Vision), renomeia o objeto no Silo e atualiza `storage_path`/`filename` na mesma linha, preservando as referências por `media_id`. Assets que já estão com o nome correto apenas saem da fila; falhas são registradas em `ai_name_error` e o asset deixa de ser tentado após `MEDIA_NAMING_MAX_ATTEMPTS`.
 
 Para rodar a fila manualmente (ou forçar o backfill da biblioteca existente), use o botão **Nomear pendentes agora** na tela de mídias ou:
 

@@ -71,3 +71,7 @@ export {
   toGeminiSchema,
   type GeminiAdapterOptions,
 } from "./providers/gemini.js";
+export {
+  createOpenCodeAdapter,
+  type OpenCodeAdapterOptions,
+} from "./providers/opencode.js";

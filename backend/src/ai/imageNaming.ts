@@ -128,6 +128,15 @@ export function getVisionConfiguration({
       continue;
     }
 
+    if (provider === "opencode") {
+      if (!(env.OPENCODE_API_KEY ?? "").trim()) {
+        missing.push("OPENCODE_API_KEY");
+      } else {
+        available = true;
+      }
+      continue;
+    }
+
     if (!geminiApiKey) {
       missing.push("GEMINI_API_KEY");
     } else {
@@ -174,6 +183,11 @@ function createDefaultVisionAdapters(
       }
 
       adapters.push(createAdapterFor("deepseek", env));
+      continue;
+    }
+
+    if (provider === "opencode") {
+      adapters.push(createAdapterFor("opencode", env));
       continue;
     }
 

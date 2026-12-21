@@ -6,7 +6,7 @@ export const DEFAULT_PROVIDER_ORDER: readonly AIProvider[] = [
 ];
 
 function isProvider(value: string): value is AIProvider {
-  return value === "deepseek" || value === "gemini";
+  return value === "deepseek" || value === "gemini" || value === "opencode";
 }
 
 export function resolveProviderOrder(
@@ -27,6 +27,7 @@ export function resolveProviderOrder(
   }
 
   const legacy = (env.AI_PROVIDER || "").trim().toLowerCase();
+  if (legacy === "opencode") return ["opencode", "deepseek", "gemini"];
   if (legacy === "gemini") return ["gemini", "deepseek"];
   if (legacy === "deepseek") return ["deepseek", "gemini"];
 
