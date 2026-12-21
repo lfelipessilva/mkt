@@ -1,4 +1,4 @@
-export type AIProvider = "deepseek" | "gemini";
+export type AIProvider = "deepseek" | "gemini" | "opencode";
 
 export type AICapability = "text" | "vision";
 

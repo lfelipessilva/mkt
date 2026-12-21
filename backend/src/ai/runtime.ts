@@ -1,6 +1,7 @@
 import { resolveProviderOrder } from "./order.js";
 import { createDeepSeekAdapter } from "./providers/deepseek.js";
 import { createGeminiAdapter } from "./providers/gemini.js";
+import { createOpenCodeAdapter } from "./providers/opencode.js";
 import { runWithFallback } from "./router.js";
 import type {
   AIAdapter,
@@ -13,6 +14,7 @@ export type AIEnv = Record<string, string | undefined>;
 export interface AIAdapterOverrides {
   deepseek?: { apiKey?: string; model?: string };
   gemini?: { apiKey?: string; model?: string; visionModel?: string };
+  opencode?: { apiKey?: string; model?: string; visionModel?: string };
 }
 
 export interface AIPinOptions {
@@ -26,6 +28,8 @@ export interface AITextOptions extends AIPinOptions {
   deepseekModel?: string;
   geminiApiKey?: string;
   geminiModel?: string;
+  opencodeApiKey?: string;
+  opencodeModel?: string;
   adapters?: AIAdapter[];
   env?: AIEnv;
 }
@@ -34,6 +38,7 @@ export function resolvePinnedProvider(options?: AIPinOptions): AIProvider | null
   if (options?.provider) return options.provider;
 
   const model = options?.model?.toLowerCase();
+  if (model?.startsWith("opencode")) return "opencode";
   if (model?.startsWith("gemini")) return "gemini";
   if (model?.startsWith("deepseek")) return "deepseek";
 
@@ -54,6 +59,24 @@ export function createAdapterFor(
         "deepseek-chat",
       visionModel: env.DEEPSEEK_VISION_MODEL ?? "",
       baseURL: env.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
+    });
+  }
+
+  if (provider === "opencode") {
+    const model =
+      overrides.opencode?.model ||
+      env.OPENCODE_MODEL ||
+      "deepseek-v4.1-flash";
+    return createOpenCodeAdapter({
+      apiKey: overrides.opencode?.apiKey ?? env.OPENCODE_API_KEY ?? "",
+      model,
+      visionModel:
+        overrides.opencode?.visionModel ||
+        env.OPENCODE_VISION_MODEL ||
+        model,
+      baseURL:
+        env.OPENCODE_BASE_URL ||
+        "https://opencode.ai/inference/go/openai/v1",
     });
   }
 
@@ -91,6 +114,11 @@ export function resolveTextAdapters(options: AITextOptions = {}): AIAdapter[] {
       apiKey: options.geminiApiKey ?? options.apiKey,
       model: options.geminiModel ?? options.model,
     };
+  } else if (pinned === "opencode") {
+    overrides.opencode = {
+      apiKey: options.opencodeApiKey ?? options.apiKey,
+      model: options.opencodeModel ?? options.model,
+    };
   } else {
     overrides.deepseek = {
       apiKey: options.deepseekApiKey,
@@ -99,6 +127,10 @@ export function resolveTextAdapters(options: AITextOptions = {}): AIAdapter[] {
     overrides.gemini = {
       apiKey: options.geminiApiKey,
       model: options.geminiModel,
+    };
+    overrides.opencode = {
+      apiKey: options.opencodeApiKey,
+      model: options.opencodeModel,
     };
   }
 
