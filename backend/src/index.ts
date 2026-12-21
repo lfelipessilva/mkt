@@ -6,6 +6,7 @@ import { scanSiloMediaToDb } from "./domain/media/store.js";
 import { isSiloEnabled } from "./shared/storage/silo.js";
 import { createBot } from "./bot.js";
 import { startCron } from "./cron.js";
+import { logError, logInfo, logWarn } from "./shared/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -16,6 +17,16 @@ dotenv.config();
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || "0.0.0.0";
 
+// Keep the process alive on stray async rejections so a single unexpected
+// failure cannot take the whole service down; log enough detail to debug it.
+process.on("unhandledRejection", (reason) => {
+  logError("process", "unhandledRejection", { err: reason });
+});
+
+process.on("uncaughtException", (err) => {
+  logError("process", "uncaughtException", { err });
+});
+
 export const app = buildApp();
 
 export async function start() {
@@ -25,15 +36,15 @@ export async function start() {
       try {
         if (isSiloEnabled()) {
           const scanned = await scanSiloMediaToDb();
-          console.log(`[media:scan] Initial dev scan synced ${scanned} assets to database`);
+          logInfo("media.scan", "initial dev scan completed", { scanned });
         }
       } catch (scanErr) {
-        console.warn("[media:scan] Initial dev scan skipped or failed:", scanErr);
+        logWarn("media.scan", "initial dev scan skipped or failed", { err: scanErr });
       }
     }
 
     await app.listen({ port, host });
-    console.log(`Server listening on ${host}:${port}`);
+    logInfo("server", "listening", { host, port });
 
     // Start Telegram bot and Cron schedule if configured and not in test
     if (process.env.NODE_ENV !== "test") {
@@ -41,25 +52,25 @@ export async function start() {
         const bot = createBot();
         if (bot) {
           bot.start().catch((botErr) => {
-            console.error("[telegram:bot] Bot polling error:", botErr);
+            logError("telegram.bot", "polling stopped with error", { err: botErr });
           });
-          console.log("[telegram:bot] Telegram bot started");
+          logInfo("telegram.bot", "bot started");
         } else {
-          console.log("[telegram:bot] TELEGRAM_BOT_TOKEN not provided, bot skipped");
+          logInfo("telegram.bot", "TELEGRAM_BOT_TOKEN not provided, bot skipped");
         }
       } catch (botInitErr) {
-        console.error("[telegram:bot] Failed to initialize bot:", botInitErr);
+        logError("telegram.bot", "failed to initialize bot", { err: botInitErr });
       }
 
       try {
         startCron();
-        console.log("[cron] Scheduled cron job started");
-      } catch (cronErr: any) {
-        console.warn("[cron] Cron not started:", cronErr.message);
+        logInfo("cron", "scheduled jobs started");
+      } catch (cronErr) {
+        logError("cron", "failed to start cron", { err: cronErr });
       }
     }
   } catch (err) {
-    app.log.error(err);
+    logError("server", "failed to start", { err });
     process.exit(1);
   }
 }

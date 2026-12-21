@@ -6,6 +6,7 @@ import { namePendingMediaJob } from "./domain/media/aiNaming.js";
 import { pollPendingPostsJob } from "./domain/social/polling.js";
 import { syncTikTokMetricsDailyJob } from "./domain/social/metricsSync.js";
 import type { SocialPublisherProvider } from "./domain/social/types.js";
+import { logError, logInfo, logWarn } from "./shared/logger.js";
 
 export interface CronConfig {
   automationSchedule?: string;
@@ -41,7 +42,7 @@ export async function isAutoDispatchEnabled(pool: Pool): Promise<boolean> {
     }
     return Boolean(val);
   } catch (err) {
-    console.error("[cron:isAutoDispatchEnabled] error querying app_settings:", err);
+    logError("cron", "failed to read auto_dispatch_enabled setting", { err });
     return false;
   }
 }
@@ -87,8 +88,8 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     async () => {
       try {
         await runAutomationTick({ pool });
-      } catch (e: any) {
-        console.error("[cron:automation]", e.message);
+      } catch (e) {
+        logError("cron.automation", "tick failed", { err: e });
       }
     },
     { timezone }
@@ -99,8 +100,8 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     async () => {
       try {
         await pollPendingPostsJob(pool, options.socialPublisherProvider);
-      } catch (e: any) {
-        console.error("[cron:polling]", e.message);
+      } catch (e) {
+        logError("cron.polling", "job failed", { err: e });
       }
     },
     { timezone }
@@ -111,8 +112,8 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
     async () => {
       try {
         await syncTikTokMetricsDailyJob(pool, options.socialPublisherProvider);
-      } catch (e: any) {
-        console.error("[cron:metrics]", e.message);
+      } catch (e) {
+        logError("cron.metrics", "job failed", { err: e });
       }
     },
     { timezone }
@@ -124,14 +125,17 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
       try {
         const result = await namePendingMediaJob({ pool });
         if (result.processed > 0) {
-          console.log(
-            `[cron:media-naming] processed=${result.processed} named=${result.named} unchanged=${result.unchanged} failed=${result.failed}`
-          );
+          logInfo("cron.mediaNaming", "processed pending media", {
+            processed: result.processed,
+            named: result.named,
+            unchanged: result.unchanged,
+            failed: result.failed,
+          });
         } else if (result.skippedReason) {
-          console.log(`[cron:media-naming] skipped: ${result.skippedReason}`);
+          logInfo("cron.mediaNaming", "skipped", { reason: result.skippedReason });
         }
-      } catch (e: any) {
-        console.error("[cron:media-naming]", e.message);
+      } catch (e) {
+        logError("cron.mediaNaming", "job failed", { err: e });
       }
     },
     { timezone }
@@ -163,7 +167,7 @@ export function startCron(options: CronConfig = {}): ScheduledTask & { tasks?: R
   // Boot calls recover + one tick
   if (options.runBootTick !== false) {
     runAutomationTick({ pool, recoverStaleRunning: true }).catch((err) => {
-      console.error("[cron:boot]", err?.message || err);
+      logWarn("cron.boot", "boot automation tick failed", { err });
     });
   }
 

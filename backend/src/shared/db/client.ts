@@ -2,6 +2,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { logError } from '../logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Load .env from backend directory or workspace root
@@ -17,7 +18,13 @@ export function createPool(connectionString?: string): pg.Pool {
   if (!url) {
     throw new Error('DATABASE_URL environment variable is not set');
   }
-  return new Pool({ connectionString: url });
+  const pool = new Pool({ connectionString: url });
+  // Without an "error" listener, an idle client error (e.g. DB dropping the
+  // connection) is emitted as an uncaught exception and crashes the process.
+  pool.on('error', (err) => {
+    logError('db.pool', 'idle client error', { err });
+  });
+  return pool;
 }
 
 export function getPool(connectionString?: string): pg.Pool {

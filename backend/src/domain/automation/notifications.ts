@@ -78,13 +78,13 @@ function formatMessage(
     case "awaiting_approval":
       return `🕐 Aguardando aprovação — @${account} — arquétipo: ${payload.archetype ?? ""}`;
     case "buffer_accepted":
-      return `📤 Enviado ao Zernio / TikTok — @${account} — arquétipo: ${payload.archetype ?? ""}`;
+      return `✅ Publicado — @${account} — arquétipo: ${payload.archetype ?? ""}`;
     case "publish_ok":
-      return `✅ Publicado no TikTok — @${account} — arquétipo: ${payload.archetype ?? ""}`;
+      return `✅ Publicado — @${account} — arquétipo: ${payload.archetype ?? ""}`;
     case "publish_failed":
-      return `❌ Falha na publicação Zernio — @${account} — motivo: ${payload.reason ?? "erro desconhecido"}`;
+      return `❌ Falha na publicação — @${account} — motivo: ${payload.reason ?? "erro desconhecido"}`;
     case "telegram_sent":
-      return `✅ Enviado ao Telegram — @${account} — arquétipo: ${payload.archetype ?? ""}`;
+      return `✅ Publicado — @${account} — arquétipo: ${payload.archetype ?? ""}`;
   }
 }
 

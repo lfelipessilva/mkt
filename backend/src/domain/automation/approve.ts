@@ -22,6 +22,7 @@ import {
   type TelegramApiLike,
 } from "./notifications.js";
 import type { DispatchCarouselFn, NotifyAutomationFn } from "./ticker.js";
+import { logError, logInfo, logWarn } from "../../shared/logger.js";
 
 export interface ApproveBufferRunOptions {
   pool?: Pool;
@@ -203,6 +204,13 @@ export async function approveBufferRun(
         pool: opts.pool,
       }));
 
+  logInfo("approval", "approving run", {
+    runId,
+    slotId: slot.id,
+    accountId: slot.account_id,
+    channel,
+  });
+
   try {
     const result = await dispatchFn({
       runId,
@@ -228,16 +236,34 @@ export async function approveBufferRun(
       pool
     );
 
-    // Notify Buffer acceptance
-    await notifyFn(
-      "buffer_accepted",
-      {
-        account: slot.account_id,
-        archetype: run.archetype_title,
-        runId,
-      },
-      notifyOpts
-    ).catch(() => {});
+    logInfo("approval", "run dispatched", {
+      runId,
+      slotId: slot.id,
+      accountId: slot.account_id,
+      channel,
+      runStatus: result?.run?.status,
+    });
+
+    // Notify only once the post is actually published. If Zernio already
+    // confirmed it during dispatch, notify now; otherwise polling will notify
+    // when Zernio confirms.
+    if (result?.run?.status === "published") {
+      await notifyFn(
+        "publish_ok",
+        {
+          account: slot.account_id,
+          archetype: run.archetype_title,
+          runId,
+        },
+        notifyOpts
+      ).catch((notifyErr) =>
+        logWarn("approval", "publish_ok notification failed", {
+          runId,
+          accountId: slot.account_id,
+          err: notifyErr,
+        })
+      );
+    }
 
     const freshRun = await getCarouselRun(runId, pool);
     return {
@@ -246,6 +272,13 @@ export async function approveBufferRun(
     };
   } catch (err: any) {
     const errorMsg = err?.message || String(err);
+    logError("approval", "dispatch failed", {
+      runId,
+      slotId: slot.id,
+      accountId: slot.account_id,
+      channel,
+      err,
+    });
     await notifyFn(
       "publish_failed",
       {
@@ -254,7 +287,13 @@ export async function approveBufferRun(
         runId,
       },
       notifyOpts
-    ).catch(() => {});
+    ).catch((notifyErr) =>
+      logWarn("approval", "publish_failed notification failed", {
+        runId,
+        accountId: slot.account_id,
+        err: notifyErr,
+      })
+    );
 
     await handleSlotRetry(slot, errorMsg, now, pool);
     throw err;

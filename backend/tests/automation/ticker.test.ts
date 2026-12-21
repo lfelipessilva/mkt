@@ -854,8 +854,8 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(slot.last_error, "provider não suportado nesta fase");
   });
 
-  // Spec §5.11 Item 20: conta Zernio → slot despachado diretamente para Zernio, slot done, notificação buffer_accepted enviada.
-  it("Item 20: Zernio account -> slot is dispatched directly to zernio, slot done, buffer_accepted notification sent", async () => {
+  // Spec §5.11 Item 20: conta Zernio → slot despachado diretamente para Zernio, slot done, sem notificação intermediária.
+  it("Item 20: Zernio account -> slot is dispatched directly to zernio, slot done, no intermediate notification sent", async () => {
     await upsertAccount(
       {
         id: "acc-buf-20",
@@ -932,11 +932,9 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     const run = await getCarouselRun(slot.run_id, pool);
     assert.equal(run?.status, "generated");
 
-    // Notifications: generation_ok + buffer_accepted
-    const acceptedNotif = notifications.find((n) => n.event === "buffer_accepted");
-    assert.ok(acceptedNotif, "buffer_accepted notification must be sent");
-    assert.equal(acceptedNotif.payload.runId, slot.run_id);
-    assert.equal(acceptedNotif.options?.appBaseUrl, "https://redhorse.app");
+    // No intermediate notifications: only publish_ok (sent by polling or when
+    // dispatch confirms immediate publication) should ever be notified.
+    assert.equal(notifications.length, 0, "no intermediate notifications should be sent");
   });
 
   // Spec §5.11 Item 21: conta Telegram → gera e envia álbum, slot done, notificação de sucesso enviada.
@@ -1017,11 +1015,10 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(dispatchedChannel, "telegram");
     assert.equal(dispatchedTriggeredBy, "auto_schedule");
 
-    // Notifications: generation_ok + telegram_sent
-    const genNotif = notifications.find((n) => n.event === "generation_ok");
-    const sentNotif = notifications.find((n) => n.event === "telegram_sent");
-    assert.ok(genNotif, "generation_ok notification must be sent");
-    assert.ok(sentNotif, "telegram_sent notification must be sent");
+    // Only the final "published" notification is sent.
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].event, "publish_ok");
+    assert.equal(notifications[0].payload.runId, slot.run_id);
   });
 
   // Expiry of awaiting_approval slots past window_end
@@ -1509,8 +1506,7 @@ describe("Task 6: Ticker + executeSlot (spec §5.11 items 7–12, 17, 19–21)",
     assert.equal(slot.status, "done");
     assert.ok(slot.finished_at);
 
-    const bufferAcceptedNotif = notifications.find((n) => n.event === "buffer_accepted");
-    assert.ok(bufferAcceptedNotif, "buffer_accepted notification must be sent");
+    assert.equal(notifications.length, 0, "no intermediate notifications should be sent");
   });
 
   it("slot with channel zernio enters retry when dispatch fails", async () => {

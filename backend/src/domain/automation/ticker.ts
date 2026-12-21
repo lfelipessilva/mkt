@@ -18,6 +18,7 @@ import {
 } from "./planner.js";
 import { localDateString } from "./time.js";
 import { resolveAutomationTimezone } from "./windows.js";
+import { logError, logInfo, logWarn } from "../../shared/logger.js";
 import {
   claimNextSlot,
   expireAwaitingApprovalSlots,
@@ -191,27 +192,34 @@ export async function executeSlot(
     try {
       run = await generateFn({ accountId: slot.account_id, pool, now });
       await updateSlot(slot.id, { run_id: run.id }, pool);
+      logInfo("automation", "carousel generated", {
+        slotId: slot.id,
+        accountId: account.id,
+        runId: run.id,
+        channel,
+      });
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
+      logError("automation", "carousel generation failed", {
+        slotId: slot.id,
+        accountId: account.id,
+        channel,
+        attempt: slot.attempts,
+        err,
+      });
       await notifyFn(
         "generation_failed",
         { account: account.id, reason: errorMsg },
         notifyOpts
-      ).catch(() => {});
+      ).catch((notifyErr) =>
+        logWarn("automation", "generation_failed notification failed", {
+          accountId: account.id,
+          err: notifyErr,
+        })
+      );
       await handleSlotRetry(slot, errorMsg, now, pool);
       return;
     }
-
-    // 5. Generation notification (only when freshly generated)
-    await notifyFn(
-      "generation_ok",
-      {
-        account: account.id,
-        archetype: run.archetype_title,
-        runId: run.id,
-      },
-      notifyOpts
-    ).catch(() => {});
   }
 
   // 6. Branch by channel
@@ -251,17 +259,35 @@ export async function executeSlot(
         pool
       );
 
+      logInfo("automation", "telegram dispatch completed", {
+        slotId: slot.id,
+        accountId: account.id,
+        runId: run.id,
+      });
       await notifyFn(
-        "telegram_sent",
+        "publish_ok",
         {
           account: account.id,
           archetype: run.archetype_title,
           runId: run.id,
         },
         notifyOpts
-      ).catch(() => {});
+      ).catch((notifyErr) =>
+        logWarn("automation", "publish_ok notification failed", {
+          accountId: account.id,
+          runId: run.id,
+          err: notifyErr,
+        })
+      );
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
+      logError("automation", "telegram dispatch failed", {
+        slotId: slot.id,
+        accountId: account.id,
+        runId: run.id,
+        attempt: slot.attempts,
+        err,
+      });
       await notifyFn(
         "publish_failed",
         {
@@ -270,7 +296,13 @@ export async function executeSlot(
           runId: run.id,
         },
         notifyOpts
-      ).catch(() => {});
+      ).catch((notifyErr) =>
+        logWarn("automation", "publish_failed notification failed", {
+          accountId: account.id,
+          runId: run.id,
+          err: notifyErr,
+        })
+      );
       await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
@@ -312,17 +344,41 @@ export async function executeSlot(
         pool
       );
 
-      await notifyFn(
-        "buffer_accepted",
-        {
-          account: account.id,
-          archetype: run.archetype_title,
-          runId: run.id,
-        },
-        notifyOpts
-      ).catch(() => {});
+      logInfo("automation", "zernio dispatch accepted", {
+        slotId: slot.id,
+        accountId: account.id,
+        runId: run.id,
+        runStatus: result?.run?.status,
+      });
+
+      // If the provider already confirmed publication during dispatch, notify
+      // once now; otherwise the polling worker notifies when Zernio confirms.
+      if (result?.run?.status === "published") {
+        await notifyFn(
+          "publish_ok",
+          {
+            account: account.id,
+            archetype: run.archetype_title,
+            runId: run.id,
+          },
+          notifyOpts
+        ).catch((notifyErr) =>
+          logWarn("automation", "publish_ok notification failed", {
+            accountId: account.id,
+            runId: run.id,
+            err: notifyErr,
+          })
+        );
+      }
     } catch (err: any) {
       const errorMsg = err?.message || String(err);
+      logError("automation", "zernio dispatch failed", {
+        slotId: slot.id,
+        accountId: account.id,
+        runId: run.id,
+        attempt: slot.attempts,
+        err,
+      });
       await notifyFn(
         "publish_failed",
         {
@@ -331,7 +387,13 @@ export async function executeSlot(
           runId: run.id,
         },
         notifyOpts
-      ).catch(() => {});
+      ).catch((notifyErr) =>
+        logWarn("automation", "publish_failed notification failed", {
+          accountId: account.id,
+          runId: run.id,
+          err: notifyErr,
+        })
+      );
       await handleSlotRetry(slot, errorMsg, now, pool);
     }
     return;
@@ -402,7 +464,18 @@ export async function runAutomationTick(
         await executeSlot(slot, { ...options, pool, now });
       } catch (err: any) {
         const errorMsg = err?.message || String(err);
-        await handleSlotRetry(slot, errorMsg, now, pool).catch(() => {});
+        logError("automation", "slot execution threw", {
+          slotId: slot.id,
+          accountId: slot.account_id,
+          err,
+        });
+        await handleSlotRetry(slot, errorMsg, now, pool).catch((retryErr) =>
+          logError("automation", "slot retry update failed", {
+            slotId: slot.id,
+            accountId: slot.account_id,
+            err: retryErr,
+          })
+        );
       }
       return { ran: true };
     });

@@ -3,6 +3,7 @@ import { getJobStatus, withJobLock } from "./jobLock.js";
 import { generateBatch } from "./domain/runs/generate.js";
 import { getPool } from "./shared/db/client.js";
 import { approveBufferRun } from "./domain/automation/approve.js";
+import { logError, logWarn } from "./shared/logger.js";
 
 export interface BotConfig {
   token?: string;
@@ -43,6 +44,13 @@ export function createBot(options: BotConfig = {}): Bot | null {
     token,
     options.botInfo ? { botInfo: options.botInfo } : undefined
   );
+
+  bot.catch((err) => {
+    logError("telegram.bot", "error handling update", {
+      err: err.error,
+      updateId: err.ctx?.update?.update_id,
+    });
+  });
 
   bot.use(async (ctx, next) => {
     if (!isAllowed(ctx, allowedUserIds)) {
@@ -165,24 +173,37 @@ export function createBot(options: BotConfig = {}): Bot | null {
       const code = err?.code;
       const msg = err?.message || String(err);
 
+      logWarn("telegram.bot", "approval callback failed", {
+        runId,
+        status,
+        code,
+        err: msg,
+      });
+
       if (status === 410 || code === "approval_expired") {
-        await ctx.answerCallbackQuery({
-          text: "Aprovação expirada (janela encerrada).",
-        });
+        await ctx
+          .answerCallbackQuery({
+            text: "Aprovação expirada (janela encerrada).",
+          })
+          .catch((e) => logWarn("telegram.bot", "answerCallbackQuery failed", { err: e }));
         await ctx
           .editMessageText("⏱️ Aprovação expirada — janela de publicação encerrada.")
           .catch(() => {});
       } else if (status === 409 || code === "slot_not_awaiting_approval") {
-        await ctx.answerCallbackQuery({
-          text: `Não está aguardando aprovação: ${msg}`,
-        });
+        await ctx
+          .answerCallbackQuery({
+            text: `Não está aguardando aprovação: ${msg}`,
+          })
+          .catch((e) => logWarn("telegram.bot", "answerCallbackQuery failed", { err: e }));
         await ctx
           .editMessageText(`⚠️ Não está aguardando aprovação: ${msg}`)
           .catch(() => {});
       } else {
-        await ctx.answerCallbackQuery({
-          text: `Erro: ${msg}`,
-        });
+        await ctx
+          .answerCallbackQuery({
+            text: `Erro: ${msg}`,
+          })
+          .catch((e) => logWarn("telegram.bot", "answerCallbackQuery failed", { err: e }));
         await ctx
           .editMessageText(`❌ Falha ao enviar ao TikTok: ${msg}`)
           .catch(() => {});

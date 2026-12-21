@@ -206,7 +206,7 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     assert.ok(body2.run);
   });
 
-  it("Item 22: approveBufferRun sends buffer_accepted notification and custom dispatchFn is triggered", async () => {
+  it("Item 22: approveBufferRun dispatches without intermediate notification and custom dispatchFn is triggered", async () => {
     const { run, slot } = await createTestRunAndSlot({
       accountId: "acc-custom-fn",
     });
@@ -250,11 +250,8 @@ describe("Task 7: Approval API + Telegram callback (spec §5.11 items 22–24)",
     const slotAfter = await getSlotById(slot.id, pool);
     assert.equal(slotAfter?.status, "done");
 
-    // Notification buffer_accepted was sent
-    const bufAccepted = notifications.find((n) => n.event === "buffer_accepted");
-    assert.ok(bufAccepted, "buffer_accepted notification must be sent");
-    assert.equal(bufAccepted.payload.account, "acc-custom-fn");
-    assert.equal(bufAccepted.payload.runId, run.id);
+    // No intermediate notifications; publish_ok is sent only when published.
+    assert.equal(notifications.length, 0, "no intermediate notifications should be sent");
 
     // Calling again returns already: true without re-calling dispatchFn
     const secondResult = await approveBufferRun(run.id, {

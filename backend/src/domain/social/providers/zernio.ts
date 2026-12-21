@@ -1,5 +1,6 @@
 import { Zernio } from "@zernio/node";
 import { AppError } from "../../../shared/errors.js";
+import { logError, logInfo, logWarn } from "../../../shared/logger.js";
 import {
   SocialPublisherProvider,
   SocialAccount,
@@ -143,6 +144,30 @@ function mapStatus(status: string | undefined): PublishStatus {
   return "processing";
 }
 
+function extractPlatformError(data: unknown): string | undefined {
+  const post = (data as { post?: Record<string, unknown> } | undefined)?.post;
+  const platforms = Array.isArray(post?.platforms)
+    ? (post?.platforms as Array<Record<string, unknown>>)
+    : [];
+  for (const platform of platforms) {
+    const platformError = platform.platformError as
+      | { code?: number | string; message?: string; requestId?: string }
+      | undefined;
+    const errorMessage =
+      typeof platform.errorMessage === "string" ? platform.errorMessage : undefined;
+    const detail = errorMessage || platformError?.message;
+    if (!detail) continue;
+    const code = platformError?.code;
+    const requestId = platformError?.requestId;
+    const suffix = requestId ? ` (request_id ${requestId})` : "";
+    if (code !== undefined && !detail.includes(String(code))) {
+      return `TikTok (${code}): ${detail}${suffix}`;
+    }
+    return `${detail}${suffix}`;
+  }
+  return undefined;
+}
+
 export class ZernioPublisherAdapter implements SocialPublisherProvider {
   readonly providerName = "zernio" as const;
   private instanceProfileId?: string;
@@ -272,6 +297,7 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
     fail(result, "Zernio commercial music failed");
     const id = pickMusicSoundId(result.data?.tracks, seed);
     if (!id) {
+      logWarn("zernio", "no commercial music track available", { accountId });
       throw new AppError(
         "Nenhuma faixa comercial disponível; o post não foi enviado",
         400,
@@ -315,20 +341,68 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
       body.publishNow = true;
     }
 
-    const result = await this.sdk().posts.createPost({ body });
+    logInfo("zernio", "creating post", {
+      internalPostId: request.internalPostId,
+      externalAccountId: request.externalAccountId,
+      mediaCount: mediaItems.length,
+      captionLength: (request.caption || "").length,
+      soundId,
+    });
+
+    let result: Awaited<ReturnType<ZernioSdk["posts"]["createPost"]>>;
+    try {
+      result = await this.sdk().posts.createPost({ body });
+    } catch (err) {
+      logError("zernio", "createPost request threw", {
+        internalPostId: request.internalPostId,
+        externalAccountId: request.externalAccountId,
+        err,
+      });
+      throw err;
+    }
+    if (result.error) {
+      logError("zernio", "createPost returned error", {
+        internalPostId: request.internalPostId,
+        externalAccountId: request.externalAccountId,
+        err: result.error,
+      });
+    }
     fail(result, "Zernio create post failed");
     const post = result.data?.post;
     const externalPostId = post?._id;
     if (!externalPostId) {
+      logError("zernio", "createPost returned no post id", {
+        internalPostId: request.internalPostId,
+        externalAccountId: request.externalAccountId,
+      });
       throw new AppError("Zernio did not return a post id", 502, "zernio_empty_response");
     }
     const status = mapStatus(post?.status);
+    const platformError = extractPlatformError(result.data);
+    const errorMessage = status === "failed" ? platformError || "Zernio post failed" : undefined;
+    if (status === "failed") {
+      logError("zernio", "post failed at creation", {
+        internalPostId: request.internalPostId,
+        externalAccountId: request.externalAccountId,
+        externalPostId,
+        errorMessage,
+        rawStatus: post?.status,
+      });
+    } else {
+      logInfo("zernio", "createPost accepted", {
+        internalPostId: request.internalPostId,
+        externalAccountId: request.externalAccountId,
+        externalPostId,
+        status,
+        rawStatus: post?.status,
+      });
+    }
     return {
       externalPostId,
       status,
       rawResponse: (result.data || {}) as Record<string, unknown>,
       publishedAt: status === "published" ? new Date().toISOString() : undefined,
-      errorMessage: status === "failed" ? "Zernio post failed" : undefined,
+      errorMessage,
     };
   }
 
@@ -337,12 +411,13 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
     fail(result, "Zernio get post failed");
     const post = result.data?.post;
     const status = mapStatus(post?.status);
+    const platformError = extractPlatformError(result.data);
     return {
       externalPostId: post?._id || externalPostId,
       status,
       rawResponse: (result.data || {}) as Record<string, unknown>,
       publishedAt: status === "published" ? new Date().toISOString() : undefined,
-      errorMessage: status === "failed" ? "Zernio post failed" : undefined,
+      errorMessage: status === "failed" ? platformError || "Zernio post failed" : undefined,
     };
   }
 

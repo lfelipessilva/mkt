@@ -13,6 +13,7 @@ import {
   type TelegramApiLike,
 } from "../automation/notifications.js";
 import type { NotifyAutomationFn } from "../automation/ticker.js";
+import { logError, logInfo, logWarn } from "../../shared/logger.js";
 
 export type { NotifyAutomationFn };
 
@@ -88,7 +89,9 @@ export async function pollPendingPostsJob(
          AND cr.status <> 'published'`
     );
   } catch (err: any) {
-    errors.push({ runId: "published_reconcile", error: err.message || String(err) });
+    const message = err?.message || String(err);
+    errors.push({ runId: "published_reconcile", error: message });
+    logError("polling", "published reconcile failed", { err });
   }
 
   // 1. Process 'queued' and 'processing' posts
@@ -129,7 +132,13 @@ export async function pollPendingPostsJob(
       checkedCount++;
       if (!statusResult.ok) {
         const err: any = statusResult.error;
-        errors.push({ runId: row.run_id, error: err?.message || String(err) });
+        const message = err?.message || String(err);
+        errors.push({ runId: row.run_id, error: message });
+        logError("polling", "failed to fetch post status", {
+          runId: row.run_id,
+          externalPostId: row.external_post_id,
+          err,
+        });
         continue;
       }
       try {
@@ -159,6 +168,13 @@ export async function pollPendingPostsJob(
               [row.run_id]
             );
             updatedCount++;
+            logInfo("polling", "post published", {
+              runId: row.run_id,
+              externalPostId: row.external_post_id,
+              accountId: row.account_id,
+              fromAutoSchedule: Boolean(row.from_auto_schedule),
+              notify: shouldNotify,
+            });
 
             if (shouldNotify) {
               await notifyFn(
@@ -170,7 +186,11 @@ export async function pollPendingPostsJob(
                 },
                 notifyOpts
               ).catch((err) => {
-                console.error("[polling:notify]", err);
+                logWarn("polling", "publish_ok notification failed", {
+                  runId: row.run_id,
+                  accountId: row.account_id,
+                  err,
+                });
               });
             }
           } else if (statusRes.status === "failed") {
@@ -197,6 +217,14 @@ export async function pollPendingPostsJob(
               [errorMessage, row.run_id]
             );
             updatedCount++;
+            logError("polling", "post failed", {
+              runId: row.run_id,
+              externalPostId: row.external_post_id,
+              accountId: row.account_id,
+              errorMessage,
+              fromAutoSchedule: Boolean(row.from_auto_schedule),
+              notify: shouldNotify,
+            });
 
             if (shouldNotify) {
               await notifyFn(
@@ -209,7 +237,11 @@ export async function pollPendingPostsJob(
                 },
                 notifyOpts
               ).catch((err) => {
-                console.error("[polling:notify]", err);
+                logWarn("polling", "publish_failed notification failed", {
+                  runId: row.run_id,
+                  accountId: row.account_id,
+                  err,
+                });
               });
             }
           } else {
@@ -230,11 +262,18 @@ export async function pollPendingPostsJob(
           );
         }
       } catch (err: any) {
-        errors.push({ runId: row.run_id, error: err.message || String(err) });
+        const message = err?.message || String(err);
+        errors.push({ runId: row.run_id, error: message });
+        logError("polling", "failed to process pending post", {
+          runId: row.run_id,
+          err,
+        });
       }
     }
   } catch (err: any) {
-    errors.push({ runId: "pending_query", error: err.message || String(err) });
+    const message = err?.message || String(err);
+    errors.push({ runId: "pending_query", error: message });
+    logError("polling", "pending posts query failed", { err });
   }
 
   // 2. Process 'internal_pending' posts where scheduled_at <= now()
@@ -311,12 +350,34 @@ export async function pollPendingPostsJob(
         }
 
         internalPendingReleased++;
+        logInfo("polling", "internal pending post released", {
+          runId: row.run_id,
+          externalPostId: publishRes.externalPostId,
+          accountId: row.account_id,
+          status: publishRes.status,
+        });
       } catch (err: any) {
-        errors.push({ runId: row.run_id, error: err.message || String(err) });
+        const message = err?.message || String(err);
+        errors.push({ runId: row.run_id, error: message });
+        logError("polling", "failed to release internal pending post", {
+          runId: row.run_id,
+          err,
+        });
       }
     }
   } catch (err: any) {
-    errors.push({ runId: "internal_pending_query", error: err.message || String(err) });
+    const message = err?.message || String(err);
+    errors.push({ runId: "internal_pending_query", error: message });
+    logError("polling", "internal pending query failed", { err });
+  }
+
+  if (checkedCount > 0 || updatedCount > 0 || internalPendingReleased > 0 || errors.length > 0) {
+    logInfo("polling", "completed", {
+      checkedCount,
+      updatedCount,
+      internalPendingReleased,
+      errorCount: errors.length,
+    });
   }
 
   return {

@@ -32,7 +32,16 @@ function resolveFrontendDist(): string | null {
 
 export function buildApp(): FastifyInstance {
   const app = Fastify({
-    logger: process.env.NODE_ENV !== "test",
+    logger:
+      process.env.NODE_ENV !== "test"
+        ? {
+            level: process.env.LOG_LEVEL || "info",
+            redact: {
+              paths: ["req.headers.authorization", "req.headers.cookie"],
+              censor: "[redacted]",
+            },
+          }
+        : false,
   });
 
   // Register multipart support for file uploads (50MB limit)
@@ -51,8 +60,18 @@ export function buildApp(): FastifyInstance {
     });
   }
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (isAppError(error)) {
+      request.log?.warn?.(
+        {
+          err: error,
+          code: error.code,
+          statusCode: error.statusCode,
+          method: request.method,
+          url: request.url,
+        },
+        "request failed"
+      );
       return reply.code(error.statusCode).send({
         error: error.code,
         message: error.message,
@@ -65,13 +84,28 @@ export function buildApp(): FastifyInstance {
       "validation" in error &&
       (error as { validation?: unknown }).validation
     ) {
+      request.log?.warn?.(
+        {
+          err: error,
+          method: request.method,
+          url: request.url,
+        },
+        "request validation failed"
+      );
       return reply.code(400).send({
         error: "validation_error",
         message: error instanceof Error ? error.message : "Validation error",
       });
     }
 
-    app.log.error(error);
+    request.log?.error?.(
+      {
+        err: error,
+        method: request.method,
+        url: request.url,
+      },
+      "unhandled request error"
+    );
     return reply.code(500).send({
       error: "internal_error",
       message: error instanceof Error ? error.message : "Internal Server Error",

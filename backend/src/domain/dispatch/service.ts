@@ -18,6 +18,7 @@ import { getSocialPublisherProvider } from "../social/factory.js";
 import { resolveCarouselSlidePublicUrls } from "../social/urls.js";
 import type { SocialPublisherProvider } from "../social/types.js";
 import { safeResolveMediaPath } from "../media/paths.js";
+import { logError, logInfo, logWarn } from "../../shared/logger.js";
 import type {
   DispatchChannel,
   DispatchEvent,
@@ -124,12 +125,25 @@ export async function dispatchCarouselRun(
   // 1. Fetch run
   const run = await getCarouselRun(options.runId, p);
   if (!run) {
+    logWarn("dispatch", "run not found", { runId: options.runId, channel: options.channel });
     throw new AppError(`Run '${options.runId}' not found`, 404, "not_found");
   }
+
+  logInfo("dispatch", "start", {
+    runId: run.id,
+    accountId: run.account_id,
+    channel: options.channel,
+    triggeredBy,
+  });
 
   // 2. Extract and sort slides
   const slides = (run.slides || []).slice().sort((a, b) => a.position - b.position);
   if (slides.length === 0) {
+    logWarn("dispatch", "run has no slides", {
+      runId: run.id,
+      accountId: run.account_id,
+      channel: options.channel,
+    });
     throw new AppError("Run has no slides to dispatch", 400, "no_slides");
   }
 
@@ -339,6 +353,16 @@ export async function dispatchCarouselRun(
       responsePayload = publishRes;
       publishedImmediately = publishRes.status === "published";
 
+      logInfo("dispatch", "zernio publish result", {
+        runId: run.id,
+        accountId: run.account_id,
+        externalAccountId: requestPayload.external_account_id,
+        externalPostId: publishRes.externalPostId,
+        status: publishRes.status,
+        slideCount: requestPayload.image_urls?.length ?? 0,
+        errorMessage: publishRes.errorMessage,
+      });
+
       const providerName = "zernio";
 
       await p.query(
@@ -372,6 +396,13 @@ export async function dispatchCarouselRun(
       );
 
       if (publishRes.status === "failed") {
+        logError("dispatch", "zernio post failed", {
+          runId: run.id,
+          accountId: run.account_id,
+          externalAccountId: requestPayload.external_account_id,
+          externalPostId: publishRes.externalPostId,
+          errorMessage: publishRes.errorMessage,
+        });
         throw new AppError(
           publishRes.errorMessage || "Social publisher returned failed status",
           502,
@@ -399,13 +430,27 @@ export async function dispatchCarouselRun(
     );
     const updatedRun = await getCarouselRun(run.id, p);
 
+    logInfo("dispatch", "success", {
+      runId: run.id,
+      accountId: run.account_id,
+      channel: options.channel,
+      eventId,
+      publishedImmediately,
+    });
+
     return {
       event: mapDispatchEventRow(updateEventRes.rows[0]),
       run: updatedRun!,
     };
   } catch (error: any) {
     // On failure: update dispatch_event to 'failed'
-    console.error("[dispatchCarouselRun] failed:", error?.stack || error);
+    logError("dispatch", "failed", {
+      runId: run.id,
+      accountId: run.account_id,
+      channel: options.channel,
+      eventId,
+      err: error,
+    });
     const errorPayload = {
       error: error instanceof Error ? error.message : String(error),
     };
@@ -419,7 +464,11 @@ export async function dispatchCarouselRun(
         },
         p
       ).catch((updateErr) => {
-        console.error("[dispatchCarouselRun] failed to mark run failed:", updateErr);
+        logError("dispatch", "failed to mark run as failed", {
+          runId: run.id,
+          channel: options.channel,
+          err: updateErr,
+        });
       });
     }
 

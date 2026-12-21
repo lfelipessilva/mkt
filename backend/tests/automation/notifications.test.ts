@@ -90,22 +90,22 @@ describe("automation notifications", () => {
       {
         event: "buffer_accepted",
         payload: { account: "gabriel", archetype: "Foco" },
-        expect: /📤 Enviado ao Zernio \/ TikTok — @gabriel — arquétipo: Foco/,
+        expect: /✅ Publicado — @gabriel — arquétipo: Foco/,
       },
       {
         event: "publish_ok",
         payload: { account: "gabriel", archetype: "Foco" },
-        expect: /✅ Publicado no TikTok — @gabriel — arquétipo: Foco/,
+        expect: /✅ Publicado — @gabriel — arquétipo: Foco/,
       },
       {
         event: "publish_failed",
         payload: { account: "gabriel", reason: "denied" },
-        expect: /❌ Falha na publicação Zernio — @gabriel — motivo: denied/,
+        expect: /❌ Falha na publicação — @gabriel — motivo: denied/,
       },
       {
         event: "telegram_sent",
         payload: { account: "gabriel", archetype: "Foco" },
-        expect: /✅ Enviado ao Telegram — @gabriel — arquétipo: Foco/,
+        expect: /✅ Publicado — @gabriel — arquétipo: Foco/,
       },
     ];
 
@@ -185,7 +185,7 @@ describe("automation notifications", () => {
       assert.equal((interceptedCall as { chatId: string | number }).chatId, "12345");
       assert.match(
         (interceptedCall as { text: string }).text,
-        /❌ Falha na publicação Zernio — @pedro — motivo: network error/
+        /❌ Falha na publicação — @pedro — motivo: network error/
       );
     } finally {
       Api.prototype.sendMessage = originalSendMessage;
