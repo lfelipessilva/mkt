@@ -159,7 +159,8 @@ function extractPlatformError(data: unknown): string | undefined {
     if (!detail) continue;
     const code = platformError?.code;
     const requestId = platformError?.requestId;
-    const suffix = requestId ? ` (request_id ${requestId})` : "";
+    const suffix =
+      requestId && !detail.includes(requestId) ? ` (request_id ${requestId})` : "";
     if (code !== undefined && !detail.includes(String(code))) {
       return `TikTok (${code}): ${detail}${suffix}`;
     }
