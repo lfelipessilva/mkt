@@ -23,11 +23,23 @@ export interface ZernioSdk {
   };
   posts: {
     createPost(options: { body: Record<string, unknown> }): Promise<{
-      data?: { post?: { _id?: string; status?: string } };
+      data?: {
+        post?: {
+          _id?: string;
+          status?: string;
+          platforms?: Array<Record<string, unknown>>;
+        };
+      };
       error?: ZernioError;
     }>;
     getPost(options: { path: { postId: string } }): Promise<{
-      data?: { post?: { _id?: string; status?: string } };
+      data?: {
+        post?: {
+          _id?: string;
+          status?: string;
+          platforms?: Array<Record<string, unknown>>;
+        };
+      };
       error?: ZernioError;
     }>;
   };
@@ -291,13 +303,33 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
       .filter((account) => account.externalAccountId);
   }
 
-  private async requireMusic(accountId: string, seed?: string): Promise<string> {
+  private async listMusicSoundIds(
+    accountId: string,
+    seed?: string
+  ): Promise<string[]> {
     const result = await this.sdk().accounts.listTikTokCommercialMusic({
       path: { accountId },
     });
     fail(result, "Zernio commercial music failed");
-    const id = pickMusicSoundId(result.data?.tracks, seed);
-    if (!id) {
+    const tracks = result.data?.tracks || [];
+    const ids: string[] = [];
+    const add = (track: ZernioTrack | undefined) => {
+      const id = musicSoundId(track ? [track] : undefined);
+      if (id && !ids.includes(id)) ids.push(id);
+    };
+
+    if (!seed) {
+      for (const track of tracks) add(track);
+    } else if (tracks.length > 0) {
+      // Preserve the deterministic primary pick, then fall back to other
+      // tracks in order if TikTok rejects the chosen sound.
+      const start = hashSeed(seed) % tracks.length;
+      for (let index = 0; index < tracks.length; index++) {
+        add(tracks[(start + index) % tracks.length]);
+      }
+    }
+
+    if (ids.length === 0) {
       logWarn("zernio", "no commercial music track available", { accountId });
       throw new AppError(
         "Nenhuma faixa comercial disponível; o post não foi enviado",
@@ -305,106 +337,162 @@ export class ZernioPublisherAdapter implements SocialPublisherProvider {
         "zernio_music_required"
       );
     }
-    return id;
+    return ids;
   }
 
   async publishPost(request: PublishPostRequest): Promise<PublishPostResponse> {
     if (request.media.type !== "carousel") {
       throw new AppError("Só publicamos carrossel de imagens", 400, "validation_error");
     }
-    const soundId = await this.requireMusic(
+    const soundIds = await this.listMusicSoundIds(
       request.externalAccountId,
       request.internalPostId
     );
     const mediaItems = request.media.imageUrls.map((url) => ({ type: "image", url }));
 
-    const tiktokSettings: Record<string, unknown> = {
-      privacy_level: "PUBLIC_TO_EVERYONE",
-      allow_comment: true,
-      allow_duet: true,
-      allow_stitch: true,
-      content_preview_confirmed: true,
-      express_consent_given: true,
-      media_type: "photo",
-      photo_cover_index: 0,
-      musicSoundInfo: { musicSoundId: soundId },
+    const buildBody = (soundId: string): Record<string, unknown> => {
+      const tiktokSettings: Record<string, unknown> = {
+        privacy_level: "PUBLIC_TO_EVERYONE",
+        allow_comment: true,
+        allow_duet: true,
+        allow_stitch: true,
+        content_preview_confirmed: true,
+        express_consent_given: true,
+        media_type: "photo",
+        photo_cover_index: 0,
+        musicSoundInfo: { musicSoundId: soundId },
+      };
+
+      const body: Record<string, unknown> = {
+        content: request.caption || "",
+        mediaItems,
+        platforms: [{ platform: "tiktok", accountId: request.externalAccountId }],
+        tiktokSettings,
+      };
+      if (request.publishMode === "scheduled") {
+        body.scheduledFor = request.scheduledAt;
+      } else {
+        body.publishNow = true;
+      }
+      return body;
     };
 
-    const body: Record<string, unknown> = {
-      content: request.caption || "",
-      mediaItems,
-      platforms: [{ platform: "tiktok", accountId: request.externalAccountId }],
-      tiktokSettings,
-    };
-    if (request.publishMode === "scheduled") {
-      body.scheduledFor = request.scheduledAt;
-    } else {
-      body.publishNow = true;
-    }
+    const MAX_ATTEMPTS = 3;
+    const attempts = soundIds.slice(0, MAX_ATTEMPTS);
+    let lastResponse: PublishPostResponse | undefined;
 
-    logInfo("zernio", "creating post", {
-      internalPostId: request.internalPostId,
-      externalAccountId: request.externalAccountId,
-      mediaCount: mediaItems.length,
-      captionLength: (request.caption || "").length,
-      soundId,
-    });
+    for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex++) {
+      const soundId = attempts[attemptIndex];
 
-    let result: Awaited<ReturnType<ZernioSdk["posts"]["createPost"]>>;
-    try {
-      result = await this.sdk().posts.createPost({ body });
-    } catch (err) {
-      logError("zernio", "createPost request threw", {
+      logInfo("zernio", "creating post", {
         internalPostId: request.internalPostId,
         externalAccountId: request.externalAccountId,
-        err,
+        mediaCount: mediaItems.length,
+        captionLength: (request.caption || "").length,
+        soundId,
+        attempt: attemptIndex + 1,
       });
-      throw err;
-    }
-    if (result.error) {
-      logError("zernio", "createPost returned error", {
-        internalPostId: request.internalPostId,
-        externalAccountId: request.externalAccountId,
-        err: result.error,
-      });
-    }
-    fail(result, "Zernio create post failed");
-    const post = result.data?.post;
-    const externalPostId = post?._id;
-    if (!externalPostId) {
-      logError("zernio", "createPost returned no post id", {
-        internalPostId: request.internalPostId,
-        externalAccountId: request.externalAccountId,
-      });
-      throw new AppError("Zernio did not return a post id", 502, "zernio_empty_response");
-    }
-    const status = mapStatus(post?.status);
-    const platformError = extractPlatformError(result.data);
-    const errorMessage = status === "failed" ? platformError || "Zernio post failed" : undefined;
-    if (status === "failed") {
+
+      let result: Awaited<ReturnType<ZernioSdk["posts"]["createPost"]>>;
+      try {
+        result = await this.sdk().posts.createPost({
+          body: buildBody(soundId),
+        });
+      } catch (err) {
+        logError("zernio", "createPost request threw", {
+          internalPostId: request.internalPostId,
+          externalAccountId: request.externalAccountId,
+          soundId,
+          err,
+        });
+        throw err;
+      }
+      if (result.error) {
+        logError("zernio", "createPost returned error", {
+          internalPostId: request.internalPostId,
+          externalAccountId: request.externalAccountId,
+          soundId,
+          err: result.error,
+        });
+      }
+      fail(result, "Zernio create post failed");
+      const post = result.data?.post;
+      const externalPostId = post?._id;
+      if (!externalPostId) {
+        logError("zernio", "createPost returned no post id", {
+          internalPostId: request.internalPostId,
+          externalAccountId: request.externalAccountId,
+          soundId,
+        });
+        throw new AppError("Zernio did not return a post id", 502, "zernio_empty_response");
+      }
+      const status = mapStatus(post?.status);
+      const platformError = extractPlatformError(result.data);
+      const errorMessage =
+        status === "failed" ? platformError || "Zernio post failed" : undefined;
+      lastResponse = {
+        externalPostId,
+        status,
+        rawResponse: (result.data || {}) as Record<string, unknown>,
+        publishedAt: status === "published" ? new Date().toISOString() : undefined,
+        errorMessage,
+      };
+
+      if (status !== "failed") {
+        logInfo("zernio", "createPost accepted", {
+          internalPostId: request.internalPostId,
+          externalAccountId: request.externalAccountId,
+          externalPostId,
+          status,
+          rawStatus: post?.status,
+          soundId,
+          attempt: attemptIndex + 1,
+        });
+        return lastResponse;
+      }
+
+      // TikTok rejects some commercial-music clip ids with the generic 51065
+      // "Something is wrong. Please try again later." error. Retry with another
+      // track from the commercial music list before giving up.
+      const retryableMusicError =
+        /\(code 51065\)|51065|Something is wrong\. Please try again later\./i.test(
+          errorMessage || ""
+        );
+      const hasNextAttempt = attemptIndex < attempts.length - 1;
+      if (retryableMusicError && hasNextAttempt) {
+        logWarn("zernio", "publish failed with generic TikTok error, retrying with another sound", {
+          internalPostId: request.internalPostId,
+          externalAccountId: request.externalAccountId,
+          externalPostId,
+          soundId,
+          nextSoundId: attempts[attemptIndex + 1],
+          errorMessage,
+        });
+        continue;
+      }
+
       logError("zernio", "post failed at creation", {
         internalPostId: request.internalPostId,
         externalAccountId: request.externalAccountId,
         externalPostId,
         errorMessage,
         rawStatus: post?.status,
+        soundId,
+        attempt: attemptIndex + 1,
       });
-    } else {
-      logInfo("zernio", "createPost accepted", {
-        internalPostId: request.internalPostId,
-        externalAccountId: request.externalAccountId,
-        externalPostId,
-        status,
-        rawStatus: post?.status,
-      });
+      return lastResponse;
     }
-    return {
-      externalPostId,
-      status,
-      rawResponse: (result.data || {}) as Record<string, unknown>,
-      publishedAt: status === "published" ? new Date().toISOString() : undefined,
-      errorMessage,
-    };
+
+    // Unreachable (listMusicSoundIds guarantees at least one attempt), but
+    // keeps TypeScript happy.
+    return (
+      lastResponse || {
+        externalPostId: "",
+        status: "failed",
+        rawResponse: {},
+        errorMessage: "Zernio post failed",
+      }
+    );
   }
 
   async getPostStatus(externalPostId: string): Promise<PublishPostResponse> {

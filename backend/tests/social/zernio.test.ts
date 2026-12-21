@@ -186,6 +186,70 @@ describe("ZernioPublisherAdapter", () => {
     assert.equal(body?.publishNow, true);
   });
 
+  it("retries with another commercial music track when TikTok rejects the sound with 51065", async () => {
+    const tracks = [
+      { id: "bad-track", clip: { id: "bad-clip" } },
+      { id: "good-track", clip: { id: "good-clip" } },
+    ];
+    const primarySound = pickMusicSoundId(tracks, "run")!;
+    const attemptedSounds: string[] = [];
+
+    const adapter = new ZernioPublisherAdapter(
+      client({
+        accounts: {
+          listAccounts: async () => ({ data: { accounts: [] } }),
+          listTikTokCommercialMusic: async () => ({ data: { tracks } }),
+        },
+        posts: {
+          createPost: async (options) => {
+            const settings = options.body.tiktokSettings as {
+              musicSoundInfo: { musicSoundId: string };
+            };
+            const soundId = settings.musicSoundInfo.musicSoundId;
+            attemptedSounds.push(soundId);
+            if (soundId === primarySound) {
+              return {
+                data: {
+                  post: {
+                    _id: "failed-post",
+                    status: "failed",
+                    platforms: [
+                      {
+                        platform: "tiktok",
+                        errorMessage:
+                          "TikTok Business API /business/photo/publish/ failed (code 51065): Something is wrong. Please try again later.",
+                        platformError: {
+                          code: 51065,
+                          message: "Something is wrong. Please try again later.",
+                        },
+                      },
+                    ],
+                  },
+                },
+              };
+            }
+            return { data: { post: { _id: "retried-post", status: "published" } } };
+          },
+          getPost: async () => ({ data: {} }),
+        },
+      })
+    );
+
+    const result = await adapter.publishPost({
+      internalPostId: "run",
+      externalAccountId: "acc",
+      caption: "legenda",
+      media: { type: "carousel", imageUrls: ["https://cdn.example/1.jpg"] },
+      publishMode: "immediate",
+    });
+
+    assert.equal(result.status, "published");
+    assert.equal(result.externalPostId, "retried-post");
+    assert.equal(attemptedSounds.length, 2);
+    assert.equal(attemptedSounds[0], primarySound);
+    assert.notEqual(attemptedSounds[1], primarySound);
+  });
+
   it("treats a partial post as published for this TikTok-only flow", async () => {
     const adapter = new ZernioPublisherAdapter(
       client({
